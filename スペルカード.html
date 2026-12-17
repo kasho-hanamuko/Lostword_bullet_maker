@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>バレットメーカー</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; }
+  canvas { border: 1px solid #999; max-width: 100%; height: auto; cursor: pointer; touch-action: manipulation; }
+  .hint { font-size: 13px; color: #555; margin: 4px 0 8px; }
+  #editorArea { display: none; margin-top: 12px; overflow-x: auto; }
+  .editor-header { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+  .editor-header h2 { margin: 0; font-size: 18px; }
+  table { border-collapse: collapse; }
+  th, td { border: 1px solid #ccc; padding: 4px; text-align: left; white-space: nowrap; }
+</style>
+</head>
+<body>
+
+<h1>バレットメーカー</h1>
+<p class="hint">編集したいバレットをタッチすると設定が表示されます。</p>
+
+<div style="margin-top: 8px;">
+  <canvas id="canvas" width="660" height="720"></canvas>
+</div>
+
+<div style="margin-top: 8px;">
+  <button id="downloadBtn">PNG画像として保存</button>
+  <button id="resetBtn" style="margin-left: 8px;">初期値にリセット</button>
+</div>
+
+<div id="editorArea">
+  <div class="editor-header">
+    <h2 id="editorTitle">バレット設定</h2>
+    <button id="closeEditorBtn" type="button">閉じる</button>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>段</th>
+        <th>属性</th>
+        <th>陰陽</th>
+        <th>弾種</th>
+        <th>バレット名</th>
+        <th>弾数</th>
+        <th>ブースト</th>
+        <th>アイコン（左から順）</th>
+      </tr>
+    </thead>
+    <tbody id="rowsBody"></tbody>
+  </table>
+</div>
+
+<script src="images.js"></script>
+<script>
+
+const BASE_ATTRS = ['moon', 'fire', 'water', 'wood', 'metal', 'earth', 'sun', 'star', 'non'];
+const BASE_TYPES = ['yin', 'yan'];
+const BULLET_TYPES = ['normal', 'ofuda', 'light', 'liquid', 'slash', 'heavy', 'laser', 'missile', 'energy', 'body', 'sharp'];
+const ICON_GROUPS = [
+  { label: '効果', items: ['effect'] },
+  { label: '結界異常・ブレイク', items: ['burn', 'burn-break', 'freeze', 'freeze-break', 'poison', 'poison-break', 'blind', 'blind-break', 'paralyze', 'paralyze-break'] },
+  { label: '弾幕特性', items: ['stun', 'delay', 'rebound', 'hard', 'slice', 'adhesive', 'impact', 'absorb', 'sure-hit', 'piercing', 'specular', 'elastic', 'explosive', 'precise'] }
+];
+const BOOST_TYPES = [
+  { value: '', label: 'なし' },
+  { value: '0-boost', label: '0 (P)' },
+  { value: '1-boost', label: '1 (黄)' },
+  { value: '2-boost', label: '2 (橙)' },
+  { value: '3-boost', label: '3 (赤)' }
+];
+
+const LABELS = {
+  moon: '月', fire: '火', water: '水', wood: '木', metal: '金',
+  earth: '土', sun: '日', star: '星', non: '無',
+  yin: '陰気', yan: '陽気', 'no-bullet': 'バレットなし',
+  normal: '通常弾', ofuda: '御札弾', light: '光弾', liquid: '流体弾',
+  slash: '斬撃弾', heavy: '質量弾', laser: 'レーザー弾', missile: 'ミサイル弾',
+  energy: 'エネルギー弾', body: '肉弾', sharp: '尖弾',
+  effect: '追加効果',
+  burn: '燃焼（焼夷）', 'burn-break': '焼却',
+  freeze: '凍結（冷却）', 'freeze-break': '氷解',
+  poison: '毒霧（噴毒）', 'poison-break': '過毒',
+  blind: '暗闇（煙幕）', 'blind-break': '閃光',
+  paralyze: '帯電（荷電）', 'paralyze-break': '放電',
+  stun: 'スタン', delay: 'ディレイ', rebound: '反動', hard: '硬質',
+  slice: '斬裂', adhesive: '粘着', impact: '衝撃', absorb: '吸収',
+  'sure-hit': '必中', piercing: '貫通', specular: '鏡面',
+  elastic: '弾性', explosive: '爆発', precise: '精密'
+};
+
+const getLabel = (key) => LABELS[key] || key;
+
+const CONFIG = {
+  canvasW: 660,
+  canvasH: 720,
+  padX: 16,
+  padY: 16,
+  rowW: 560,
+  rowH: 108,
+  rowGap: 8,
+  bulletX: 4,
+  bulletY: 19,
+  bulletSize: 64,
+  nameX: 92,
+  nameY: 38,
+  nameSize: 28,
+  iconStartX: 92,
+  iconY: 52,
+  iconSize: 42,
+  iconGap: 4,
+  countX: 472,
+  countY: 94,
+  countSize: 30,
+  boostX: 583,
+  boostW: 54
+};
+
+const ICON_SLOTS = 5;
+
+const DEFAULT_ROWS = [
+  { attr: 'moon', yinYan: 'yin', bullet: 'normal', name: '少女祈祷中', count: '21', boost: '0-boost', icons: ['effect', 'sure-hit', '', '', ''] },
+  { attr: 'moon', yinYan: 'yin', bullet: 'normal', name: '少女祈祷中', count: '4', boost: '1-boost', icons: ['effect', 'precise', '', '', ''] },
+  { attr: 'moon', yinYan: 'yin', bullet: 'normal', name: '少女祈祷中', count: '3', boost: '2-boost', icons: ['sure-hit', 'poison', '', '', ''] },
+  { attr: 'moon', yinYan: 'yin', bullet: 'normal', name: '少女祈祷中', count: '2', boost: '2-boost', icons: ['precise', 'poison-break', '', '', ''] },
+  { attr: 'moon', yinYan: 'yin', bullet: 'normal', name: '少女祈祷中', count: '2', boost: '2-boost', icons: ['effect', 'precise', '', '', ''] },
+  { attr: 'moon', yinYan: 'yin', bullet: 'normal', name: '少女祈祷中', count: '1', boost: '3-boost', icons: ['effect', 'precise', 'freeze', '', ''] }
+];
+
+function cloneDefaultRows() {
+  return JSON.parse(JSON.stringify(DEFAULT_ROWS));
+}
+
+let rows = cloneDefaultRows();
+let selectedIndex = null;
+
+const loadedImages = {};
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+function loadImageFromDataUrl(name, dataUrl) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      loadedImages[name] = img;
+      resolve();
+    };
+    img.onerror = () => resolve();
+    img.src = dataUrl;
+  });
+}
+
+async function initEmbeddedImages() {
+  const entries = Object.entries(EMBEDDED_IMAGES);
+  if (entries.length === 0) return;
+  await Promise.all(entries.map(([name, dataUrl]) => loadImageFromDataUrl(name, dataUrl)));
+  render();
+}
+
+function buildSelect(options, selectedValue, onChange) {
+  const select = document.createElement('select');
+  options.forEach((opt) => {
+    if (opt.group) {
+      const group = document.createElement('optgroup');
+      group.label = opt.group;
+      opt.items.forEach((item) => {
+        const o = document.createElement('option');
+        o.value = item;
+        o.textContent = getLabel(item);
+        if (item === selectedValue) o.selected = true;
+        group.appendChild(o);
+      });
+      select.appendChild(group);
+    } else {
+      const o = document.createElement('option');
+      o.value = opt.value;
+      o.textContent = opt.label;
+      if (opt.value === selectedValue) o.selected = true;
+      select.appendChild(o);
+    }
+  });
+  select.addEventListener('change', () => {
+    onChange(select.value);
+    render();
+  });
+  return select;
+}
+
+function buildRowsUI() {
+  const editorArea = document.getElementById('editorArea');
+  const tbody = document.getElementById('rowsBody');
+  tbody.innerHTML = '';
+
+  if (selectedIndex === null || !rows[selectedIndex]) {
+    editorArea.style.display = 'none';
+    return;
+  }
+
+  editorArea.style.display = 'block';
+  document.getElementById('editorTitle').textContent = `バレット設定（${selectedIndex + 1}段目）`;
+
+  const attrOptions = [{ value: 'no-bullet', label: getLabel('no-bullet') }].concat(
+    BASE_ATTRS.map((attr) => ({ value: attr, label: getLabel(attr) }))
+  );
+
+  const yinYanOptions = BASE_TYPES.map((type) => ({ value: type, label: getLabel(type) }));
+
+  const bulletOptions = [{ value: '', label: 'なし' }].concat(
+    BULLET_TYPES.map((b) => ({ value: b, label: getLabel(b) }))
+  );
+
+  const iconOptions = [{ value: '', label: '-' }].concat(
+    ICON_GROUPS.map((g) => ({ group: g.label, items: g.items }))
+  );
+
+  const row = rows[selectedIndex];
+  const tr = document.createElement('tr');
+
+  const tdNum = document.createElement('td');
+  tdNum.textContent = String(selectedIndex + 1);
+  tr.appendChild(tdNum);
+
+  const tdAttr = document.createElement('td');
+  const tdYinYan = document.createElement('td');
+
+  const yinYanSelect = buildSelect(yinYanOptions, row.yinYan, (val) => { row.yinYan = val; });
+  yinYanSelect.disabled = (row.attr === 'no-bullet');
+
+  const attrSelect = buildSelect(attrOptions, row.attr, (val) => {
+    row.attr = val;
+    yinYanSelect.disabled = (val === 'no-bullet');
+  });
+
+  tdAttr.appendChild(attrSelect);
+  tdYinYan.appendChild(yinYanSelect);
+  tr.appendChild(tdAttr);
+  tr.appendChild(tdYinYan);
+
+  const tdBullet = document.createElement('td');
+  tdBullet.appendChild(buildSelect(bulletOptions, row.bullet, (val) => { row.bullet = val; }));
+  tr.appendChild(tdBullet);
+
+  const tdName = document.createElement('td');
+  const nameInput = document.createElement('input');
+  nameInput.type = 'text';
+  nameInput.value = row.name;
+  nameInput.size = 18;
+  nameInput.addEventListener('input', () => {
+    row.name = nameInput.value;
+    render();
+  });
+  tdName.appendChild(nameInput);
+  tr.appendChild(tdName);
+
+  const tdCount = document.createElement('td');
+  const countInput = document.createElement('input');
+  countInput.type = 'text';
+  countInput.value = row.count;
+  countInput.size = 4;
+  countInput.addEventListener('input', () => {
+    row.count = countInput.value;
+    render();
+  });
+  tdCount.appendChild(countInput);
+  tr.appendChild(tdCount);
+
+  const tdBoost = document.createElement('td');
+  tdBoost.appendChild(buildSelect(BOOST_TYPES, row.boost, (val) => { row.boost = val; }));
+  tr.appendChild(tdBoost);
+
+  const tdIcons = document.createElement('td');
+  for (let s = 0; s < ICON_SLOTS; s++) {
+    tdIcons.appendChild(buildSelect(iconOptions, row.icons[s] || '', (val) => { row.icons[s] = val; }));
+  }
+  tr.appendChild(tdIcons);
+
+  tbody.appendChild(tr);
+}
+
+function drawRoundedRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawImageOrPlaceholder(name, x, y, w, h) {
+  const img = loadedImages[name];
+  if (img) {
+    ctx.drawImage(img, x, y, w, h);
+    return;
+  }
+  ctx.save();
+  ctx.fillStyle = '#eee';
+  ctx.strokeStyle = '#999';
+  ctx.lineWidth = 1;
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeRect(x, y, w, h);
+  ctx.fillStyle = '#555';
+  ctx.font = '12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(name, x + w / 2, y + h / 2);
+  ctx.restore();
+}
+
+function render(showSelection = true) {
+  const c = CONFIG;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  drawRoundedRect(3, 3, canvas.width - 6, canvas.height - 6, 14);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#e09838';
+  ctx.stroke();
+
+  rows.forEach((row, i) => {
+    const x = c.padX;
+    const y = c.padY + i * (c.rowH + c.rowGap);
+
+    const baseName = row.attr === 'no-bullet' ? 'no-bullet' : `${row.attr}-${row.yinYan}`;
+    drawImageOrPlaceholder(baseName, x, y, c.rowW, c.rowH);
+    if (row.attr === 'no-bullet') return;
+
+    if (row.bullet) {
+      drawImageOrPlaceholder(row.bullet, x + c.bulletX, y + c.bulletY, c.bulletSize, c.bulletSize);
+    }
+
+    if (row.name) {
+      ctx.save();
+      ctx.font = `bold ${c.nameSize}px sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowColor = 'rgba(0,0,0,0.45)';
+      ctx.shadowBlur = 2;
+      ctx.shadowOffsetX = 1;
+      ctx.shadowOffsetY = 1;
+      ctx.fillText(row.name, x + c.nameX, y + c.nameY);
+      ctx.restore();
+    }
+
+    let iconIndex = 0;
+    row.icons.forEach((iconName) => {
+      if (!iconName) return;
+      const ix = x + c.iconStartX + iconIndex * (c.iconSize + c.iconGap);
+      const iy = y + c.iconY;
+      drawImageOrPlaceholder(iconName, ix, iy, c.iconSize, c.iconSize);
+      iconIndex++;
+    });
+
+    if (row.count !== '') {
+      ctx.save();
+      ctx.font = `bold ${c.countSize}px sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#222222';
+      ctx.fillStyle = '#ffffff';
+      const label = `×${row.count}`;
+      ctx.strokeText(label, x + c.countX, y + c.countY);
+      ctx.fillText(label, x + c.countX, y + c.countY);
+      ctx.restore();
+    }
+  });
+
+  const step = c.rowH + c.rowGap;
+  rows.forEach((row, i) => {
+    const boost = row.boost;
+    if (!boost) return;
+    const yBase = c.padY + i * step;
+
+    if (boost === '0-boost') {
+      const h = c.boostW;
+      const y = yBase + (c.rowH - h) / 2;
+      drawImageOrPlaceholder(boost, c.boostX, y, c.boostW, h);
+    } else {
+      drawImageOrPlaceholder(boost, c.boostX, yBase, c.boostW, c.rowH);
+      if (i + 1 < rows.length && rows[i + 1].boost === boost) {
+        drawImageOrPlaceholder(boost, c.boostX, yBase + step / 2, c.boostW, c.rowH);
+      }
+    }
+  });
+
+  // 選択中の段を枠線で強調（PNG保存時は非表示）
+  if (showSelection && selectedIndex !== null) {
+    const ySel = c.padY + selectedIndex * step;
+    const wSel = (c.boostX + c.boostW) - c.padX;
+    ctx.save();
+    drawRoundedRect(c.padX - 4, ySel - 3, wSel + 8, c.rowH + 6, 8);
+    ctx.strokeStyle = '#1e88e5';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+canvas.addEventListener('click', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const cx = (e.clientX - rect.left) * scaleX;
+  const cy = (e.clientY - rect.top) * scaleY;
+
+  const c = CONFIG;
+  const step = c.rowH + c.rowGap;
+  const idx = Math.floor((cy - c.padY) / step);
+  const inX = cx >= c.padX && cx <= c.boostX + c.boostW;
+  const inY = cy >= c.padY && idx >= 0 && idx < rows.length;
+
+  if (inX && inY) {
+    selectedIndex = (selectedIndex === idx) ? null : idx;
+  } else {
+    selectedIndex = null;
+  }
+
+  buildRowsUI();
+  render();
+});
+
+document.getElementById('closeEditorBtn').addEventListener('click', () => {
+  selectedIndex = null;
+  buildRowsUI();
+  render();
+});
+
+document.getElementById('downloadBtn').addEventListener('click', () => {
+  render(false);
+  const link = document.createElement('a');
+  link.download = 'bullet.png';
+  link.href = canvas.toDataURL('image/png');
+  render(true);
+  link.click();
+});
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  rows = cloneDefaultRows();
+  buildRowsUI();
+  render();
+});
+
+canvas.width = CONFIG.canvasW;
+canvas.height = CONFIG.canvasH;
+buildRowsUI();
+render();
+initEmbeddedImages();
+</script>
+</body>
+</html>
