@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>スペカ詳細 全体合成メーカー</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; color: #222; }
+  h1 { font-size: 22px; margin: 0 0 10px; }
+
+  .tab-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    border-bottom: 2px solid #ccc;
+    margin-bottom: 12px;
+  }
+  .tab-btn {
+    padding: 8px 14px;
+    border: 1px solid #bbb;
+    border-bottom: none;
+    border-radius: 6px 6px 0 0;
+    background: #f0f2f5;
+    color: #333;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+    margin-bottom: -2px;
+  }
+  .tab-btn:hover { background: #e3e8ef; }
+  .tab-btn.active {
+    background: #1e88e5;
+    border-color: #1e88e5;
+    color: #fff;
+  }
+
+  .tab-pane { display: none; }
+  .tab-pane.active { display: block; }
+
+  .tab-iframe {
+    width: 100%;
+    height: calc(100vh - 130px);
+    min-height: 760px;
+    border: 1px solid #bbb;
+    border-radius: 6px;
+    background: #fff;
+  }
+
+  canvas { border: 1px solid #999; max-width: 100%; height: auto; display: block; background: #222; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+  .box { border: 1px solid #ccc; padding: 10px; margin-top: 12px; background: #fafafa; }
+  .box h2 { margin: 0 0 8px; font-size: 16px; }
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; max-width: 1200px; background: #fff; }
+  th, td { border: 1px solid #ccc; padding: 6px; text-align: left; font-size: 13px; }
+  input[type="number"] { width: 58px; }
+  button { padding: 5px 10px; cursor: pointer; }
+  .sync-status { font-size: 12px; color: #555; display: inline-block; margin-left: 6px; }
+  .sync-status.manual { color: #b45309; }
+</style>
+</head>
+<body>
+
+<h1>スペカ詳細 全体合成メーカー（1280×720）</h1>
+
+<nav class="tab-bar" role="tablist">
+  <button type="button" class="tab-btn active" data-tab="main" role="tab">全体合成</button>
+  <button type="button" class="tab-btn" data-tab="bullet" role="tab">バレット</button>
+  <button type="button" class="tab-btn" data-tab="effect" role="tab">スペカ効果（前・後）</button>
+  <button type="button" class="tab-btn" data-tab="info" role="tab">詳細欄（期待威力）</button>
+  <button type="button" class="tab-btn" data-tab="bg" role="tab">背景制作</button>
+</nav>
+
+<!-- タブ1：全体合成（本体） -->
+<section id="tab-main" class="tab-pane active" role="tabpanel">
+  <canvas id="canvas" width="1280" height="720"></canvas>
+
+  <div class="toolbar">
+    <button id="downloadBtn" type="button" style="font-weight: bold;">PNG画像として保存</button>
+    <button id="syncAllBtn" type="button">各タブから最新を反映</button>
+    <label><input type="checkbox" id="showGuideCheck" checked> 未配置のガイド枠を表示</label>
+    <button id="clearAllBtn" type="button">すべての画像をクリア</button>
+  </div>
+
+  <div class="box">
+    <h2>背景設定</h2>
+    <div class="toolbar" style="margin: 0;">
+      <label><input type="checkbox" id="bgAutoSyncCheck" checked> 背景制作タブから自動反映</label>
+      <span id="bgSyncStatus" class="sync-status">連動待機中</span>
+    </div>
+    <div class="toolbar" style="margin: 8px 0 0;">
+      <input type="file" id="bgInput" accept="image/*">
+      <button id="bgClearBtn" type="button">解除</button>
+      <label>配置:
+        <select id="bgFitSelect">
+          <option value="cover" selected>画面いっぱいに合わせる（中央基準）</option>
+          <option value="contain">全体が収まるように表示</option>
+          <option value="stretch">16:9に引き伸ばす</option>
+        </select>
+      </label>
+      <label>白フィルター:
+        <input type="range" id="whiteFilterRange" min="0" max="90" value="35">
+        <span id="whiteFilterVal">35</span>%
+      </label>
+      <label>背景ぼかし:
+        <input type="range" id="bgBlurRange" min="0" max="20" step="0.5" value="0">
+        <span id="bgBlurVal">0</span>px
+      </label>
+    </div>
+  </div>
+
+  <div class="box">
+    <h2>各パーツ読み込み・タブ連動設定</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>パーツ</th>
+            <th>タブ連動</th>
+            <th>画像ファイル（手動上書き）</th>
+            <th>サイズ調整</th>
+            <th>微調整（X / Y / 倍率%）</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="partsBody"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- タブ2：バレット -->
+<section id="tab-bullet" class="tab-pane" role="tabpanel">
+  <iframe id="frame-bullet" class="tab-iframe" src="./スペルカード.html" title="バレットメーカー"></iframe>
+</section>
+
+<!-- タブ3：スペカ効果（攻撃前・攻撃後） -->
+<section id="tab-effect" class="tab-pane" role="tabpanel">
+  <iframe id="frame-effect" class="tab-iframe" src="./スペルカード効果.html" title="スペカ効果ジェネレーター"></iframe>
+</section>
+
+<!-- タブ4：詳細欄（期待威力・基本情報） -->
+<section id="tab-info" class="tab-pane" role="tabpanel">
+  <iframe id="frame-info" class="tab-iframe" src="./スペルカード詳細.html" title="スペカ詳細欄ジェネレーター"></iframe>
+</section>
+
+<!-- タブ5：背景制作 -->
+<section id="tab-bg" class="tab-pane" role="tabpanel">
+  <iframe id="frame-bg" class="tab-iframe" src="./背景.html" title="背景制作ジェネレーター"></iframe>
+</section>
+
+<script>
+const CANVAS_W = 1280;
+const CANVAS_H = 720;
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+const TAB_FRAMES = {
+  bullet: { el: document.getElementById('frame-bullet'), keys: ['bullet'] },
+  effect: { el: document.getElementById('frame-effect'), keys: ['preEffect', 'postEffect'] },
+  info:   { el: document.getElementById('frame-info'),   keys: ['info'] },
+  bg:     { el: document.getElementById('frame-bg'),     keys: ['bg'] }
+};
+
+const bgState = {
+  img: null,
+  fit: 'cover',
+  whiteAlpha: 0.35,
+  blur: 0,
+  autoSync: true,
+  loadToken: 0
+};
+
+// 1280×720 基準の各パーツ配置枠
+const PARTS = [
+  { key: 'card',       label: '左上：スペルカード',       x: 137, y: 17,  w: 183, h: 395, linked: false },
+  { key: 'info',       label: '左下：期待威力・基本情報', x: 13,  y: 420, w: 395, h: 266, linked: true  },
+  { key: 'bullet',     label: '中央：バレット一覧',       x: 413, y: 22,  w: 529, h: 572, linked: true  },
+  { key: 'preEffect',  label: '右上：攻撃前スペカ効果',   x: 946, y: 182, w: 319, h: 124, linked: true  },
+  { key: 'postEffect', label: '右下：攻撃後スペカ効果',   x: 946, y: 315, w: 319, h: 124, linked: true  },
+  { key: 'closeBtn',   label: '下部中央：とじるボタン',   x: 530, y: 607, w: 221, h: 61,  linked: false }
+].map((p) => ({
+  ...p,
+  img: null,
+  fitMode: 'contain', // 'contain' | 'shrink' | 'stretch'
+  offsetX: 0,
+  offsetY: 0,
+  scalePct: 100,
+  autoSync: p.linked,
+  loadToken: 0,
+  statusText: p.linked ? '連動待機中' : '手動',
+  isManual: !p.linked,
+  autoCheckEl: null,
+  statusEl: null
+}));
+
+function nowTimeLabel() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function loadImageFile(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = reader.result;
+    };
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImageFromDataUrl(dataUrl) {
+  return new Promise((resolve) => {
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+      resolve(null);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
+function updateBgSyncStatus(text, isManual = false) {
+  const el = document.getElementById('bgSyncStatus');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle('manual', isManual);
+}
+
+function updatePartSyncStatus(part, text, isManual = false) {
+  part.statusText = text;
+  part.isManual = isManual;
+  if (!part.statusEl) return;
+  part.statusEl.textContent = text;
+  part.statusEl.classList.toggle('manual', isManual);
+}
+
+function requestFrame(tabKey) {
+  const entry = TAB_FRAMES[tabKey];
+  if (!entry || !entry.el || !entry.el.contentWindow) return;
+  entry.el.contentWindow.postMessage({ type: 'REQUEST_PART' }, '*');
+}
+
+function requestAllParts() {
+  Object.keys(TAB_FRAMES).forEach((tabKey) => requestFrame(tabKey));
+}
+
+async function applyIncomingImage(partKey, dataUrl) {
+  if (partKey === 'bg') {
+    if (!bgState.autoSync) return;
+    const token = ++bgState.loadToken;
+    const img = await loadImageFromDataUrl(dataUrl);
+    if (!img || token !== bgState.loadToken || !bgState.autoSync) return;
+    bgState.img = img;
+    updateBgSyncStatus(`自動反映済み (${nowTimeLabel()})`, false);
+    render();
+    return;
+  }
+
+  const part = PARTS.find((p) => p.key === partKey);
+  if (!part || !part.linked || !part.autoSync) return;
+  const token = ++part.loadToken;
+  const img = await loadImageFromDataUrl(dataUrl);
+  if (!img || token !== part.loadToken || !part.autoSync) return;
+  part.img = img;
+  updatePartSyncStatus(part, `自動反映済み (${nowTimeLabel()})`, false);
+  render();
+}
+
+function drawBackground() {
+  if (!bgState.img) {
+    ctx.fillStyle = '#d8dce2';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+  } else {
+    const img = bgState.img;
+    let dw = CANVAS_W;
+    let dh = CANVAS_H;
+    let dx = 0;
+    let dy = 0;
+
+    if (bgState.fit === 'cover') {
+      const s = Math.max(CANVAS_W / img.width, CANVAS_H / img.height);
+      dw = img.width * s;
+      dh = img.height * s;
+      dx = (CANVAS_W - dw) / 2;
+      dy = (CANVAS_H - dh) / 2;
+    } else if (bgState.fit === 'contain') {
+      const s = Math.min(CANVAS_W / img.width, CANVAS_H / img.height);
+      dw = img.width * s;
+      dh = img.height * s;
+      dx = (CANVAS_W - dw) / 2;
+      dy = (CANVAS_H - dh) / 2;
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    }
+
+    ctx.save();
+    if (bgState.blur > 0) {
+      const pad = bgState.blur * 2;
+      ctx.filter = `blur(${bgState.blur}px)`;
+      ctx.drawImage(img, dx - pad, dy - pad, dw + pad * 2, dh + pad * 2);
+    } else {
+      ctx.drawImage(img, dx, dy, dw, dh);
+    }
+    ctx.restore();
+  }
+
+  if (bgState.whiteAlpha > 0) {
+    ctx.save();
+    ctx.fillStyle = `rgba(255, 255, 255, ${bgState.whiteAlpha})`;
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.restore();
+  }
+}
+
+function drawPart(part, showGuide) {
+  if (!part.img) {
+    if (!showGuide) return;
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.strokeStyle = '#666666';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 5]);
+    ctx.fillRect(part.x, part.y, part.w, part.h);
+    ctx.strokeRect(part.x, part.y, part.w, part.h);
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#222222';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(part.label, part.x + part.w / 2, part.y + part.h / 2);
+    ctx.restore();
+    return;
+  }
+
+  const img = part.img;
+  const userScale = (part.scalePct || 100) / 100;
+  let drawW = part.w;
+  let drawH = part.h;
+
+  if (part.fitMode === 'contain') {
+    const baseScale = Math.min(part.w / img.width, part.h / img.height);
+    drawW = img.width * baseScale * userScale;
+    drawH = img.height * baseScale * userScale;
+  } else if (part.fitMode === 'shrink') {
+    const baseScale = Math.min(1, part.w / img.width, part.h / img.height);
+    drawW = img.width * baseScale * userScale;
+    drawH = img.height * baseScale * userScale;
+  } else {
+    drawW = part.w * userScale;
+    drawH = part.h * userScale;
+  }
+
+  const drawX = part.x + (part.w - drawW) / 2 + part.offsetX;
+  const drawY = part.y + (part.h - drawH) / 2 + part.offsetY;
+
+  ctx.drawImage(img, drawX, drawY, drawW, drawH);
+}
+
+function render(forExport = false) {
+  const showGuide = !forExport && document.getElementById('showGuideCheck').checked;
+  ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+  drawBackground();
+  PARTS.forEach((part) => drawPart(part, showGuide));
+}
+
+function buildPartsUI() {
+  const tbody = document.getElementById('partsBody');
+  tbody.innerHTML = '';
+
+  PARTS.forEach((part) => {
+    const tr = document.createElement('tr');
+
+    const tdLabel = document.createElement('td');
+    tdLabel.textContent = part.label;
+    tr.appendChild(tdLabel);
+
+    const tdSync = document.createElement('td');
+    if (part.linked) {
+      const syncLabel = document.createElement('label');
+      const syncCheck = document.createElement('input');
+      syncCheck.type = 'checkbox';
+      syncCheck.checked = part.autoSync;
+      syncCheck.addEventListener('change', () => {
+        part.autoSync = syncCheck.checked;
+        if (part.autoSync) {
+          updatePartSyncStatus(part, '連動待機中', false);
+          requestAllParts();
+        } else {
+          updatePartSyncStatus(part, '手動モード', true);
+        }
+      });
+      syncLabel.append(syncCheck, ' 自動');
+      part.autoCheckEl = syncCheck;
+
+      const statusSpan = document.createElement('span');
+      statusSpan.className = 'sync-status' + (part.isManual ? ' manual' : '');
+      statusSpan.textContent = part.statusText;
+      part.statusEl = statusSpan;
+
+      tdSync.append(syncLabel, document.createElement('br'), statusSpan);
+    } else {
+      part.autoCheckEl = null;
+      part.statusEl = null;
+      tdSync.textContent = '手動のみ';
+    }
+    tr.appendChild(tdSync);
+
+    const tdFile = document.createElement('td');
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = 'image/*';
+    fileInput.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const token = ++part.loadToken;
+      if (part.linked) {
+        part.autoSync = false;
+        if (part.autoCheckEl) part.autoCheckEl.checked = false;
+        updatePartSyncStatus(part, '手動画像', true);
+      }
+      const img = await loadImageFile(file);
+      if (token !== part.loadToken || !img) return;
+      part.img = img;
+      render();
+    });
+    tdFile.appendChild(fileInput);
+    tr.appendChild(tdFile);
+
+    const tdFit = document.createElement('td');
+    const fitSelect = document.createElement('select');
+    [
+      { value: 'contain', label: '枠に収める（縦横比維持）' },
+      { value: 'shrink', label: '大きい時のみ縮小' },
+      { value: 'stretch', label: '枠いっぱいに引き伸ばし' }
+    ].forEach((opt) => {
+      const o = document.createElement('option');
+      o.value = opt.value;
+      o.textContent = opt.label;
+      if (opt.value === part.fitMode) o.selected = true;
+      fitSelect.appendChild(o);
+    });
+    fitSelect.addEventListener('change', () => {
+      part.fitMode = fitSelect.value;
+      render();
+    });
+    tdFit.appendChild(fitSelect);
+    tr.appendChild(tdFit);
+
+    const tdTune = document.createElement('td');
+    const makeNum = (text, val, onChange) => {
+      const lbl = document.createElement('label');
+      lbl.style.marginRight = '6px';
+      lbl.textContent = text;
+      const inp = document.createElement('input');
+      inp.type = 'number';
+      inp.value = val;
+      inp.addEventListener('input', () => {
+        onChange(Number(inp.value) || 0);
+        render();
+      });
+      lbl.appendChild(inp);
+      return { lbl, inp };
+    };
+
+    const xCtrl = makeNum('X:', part.offsetX, (v) => { part.offsetX = v; });
+    const yCtrl = makeNum('Y:', part.offsetY, (v) => { part.offsetY = v; });
+    const sCtrl = makeNum('倍率:', part.scalePct, (v) => { part.scalePct = Math.max(1, v); });
+    tdTune.append(xCtrl.lbl, yCtrl.lbl, sCtrl.lbl);
+    tr.appendChild(tdTune);
+
+    const tdAct = document.createElement('td');
+    const resetPosBtn = document.createElement('button');
+    resetPosBtn.type = 'button';
+    resetPosBtn.textContent = '位置リセット';
+    resetPosBtn.style.marginRight = '4px';
+    resetPosBtn.addEventListener('click', () => {
+      part.offsetX = 0;
+      part.offsetY = 0;
+      part.scalePct = 100;
+      xCtrl.inp.value = 0;
+      yCtrl.inp.value = 0;
+      sCtrl.inp.value = 100;
+      render();
+    });
+
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.textContent = '解除';
+    clearBtn.addEventListener('click', () => {
+      part.loadToken++;
+      part.img = null;
+      fileInput.value = '';
+      if (part.linked) {
+        updatePartSyncStatus(part, part.autoSync ? '連動待機中' : '未設定', !part.autoSync);
+      }
+      render();
+    });
+
+    tdAct.append(resetPosBtn, clearBtn);
+    tr.appendChild(tdAct);
+
+    tbody.appendChild(tr);
+  });
+}
+
+// タブ切り替え
+document.querySelectorAll('.tab-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const tabName = btn.dataset.tab;
+    document.querySelectorAll('.tab-btn').forEach((b) => {
+      b.classList.toggle('active', b === btn);
+    });
+    document.querySelectorAll('.tab-pane').forEach((pane) => {
+      pane.classList.toggle('active', pane.id === `tab-${tabName}`);
+    });
+    if (tabName === 'main') {
+      requestAllParts();
+    }
+  });
+});
+
+// 各iframeの読み込み完了時に回収をリクエスト
+Object.entries(TAB_FRAMES).forEach(([tabKey, entry]) => {
+  if (!entry.el) return;
+  entry.el.addEventListener('load', () => requestFrame(tabKey));
+});
+
+// 子iframeからの画像データ受信
+window.addEventListener('message', (e) => {
+  const data = e.data;
+  if (!data || data.type !== 'PART_IMAGE') return;
+
+  const entry = Object.values(TAB_FRAMES).find(
+    (t) => t.el && t.el.contentWindow === e.source
+  );
+  if (!entry || !entry.keys.includes(data.partKey)) return;
+
+  applyIncomingImage(data.partKey, data.dataUrl);
+});
+
+// コンソールでの secret / normal をスペカ効果タブへ中継
+function sendSecretMode(enabled) {
+  const frame = TAB_FRAMES.effect.el;
+  if (!frame || !frame.contentWindow) {
+    return 'スペカ効果タブが見つかりませんでした';
+  }
+  frame.contentWindow.postMessage({ type: 'SECRET_MODE', enabled: Boolean(enabled) }, '*');
+  return enabled
+    ? 'スペカ効果タブの秘密スイッチを起動しました（6枠対応 / normal で戻す）'
+    : 'スペカ効果タブを通常モード（5枠）に戻しました';
+}
+
+Object.defineProperty(window, 'secret', {
+  get: () => sendSecretMode(true),
+  configurable: true
+});
+
+Object.defineProperty(window, 'normal', {
+  get: () => sendSecretMode(false),
+  configurable: true
+});
+
+// 全体合成コントロール
+document.getElementById('syncAllBtn').addEventListener('click', () => {
+  bgState.autoSync = true;
+  document.getElementById('bgAutoSyncCheck').checked = true;
+  updateBgSyncStatus('連動待機中', false);
+  PARTS.forEach((p) => {
+    if (!p.linked) return;
+    p.autoSync = true;
+    if (p.autoCheckEl) p.autoCheckEl.checked = true;
+    updatePartSyncStatus(p, '連動待機中', false);
+  });
+  requestAllParts();
+});
+
+document.getElementById('bgAutoSyncCheck').addEventListener('change', (e) => {
+  bgState.autoSync = e.target.checked;
+  if (bgState.autoSync) {
+    updateBgSyncStatus('連動待機中', false);
+    requestFrame('bg');
+  } else {
+    updateBgSyncStatus('手動モード', true);
+  }
+});
+
+document.getElementById('bgInput').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const token = ++bgState.loadToken;
+  bgState.autoSync = false;
+  document.getElementById('bgAutoSyncCheck').checked = false;
+  updateBgSyncStatus('手動画像', true);
+  const img = await loadImageFile(file);
+  if (token !== bgState.loadToken || !img) return;
+  bgState.img = img;
+  render();
+});
+
+document.getElementById('bgClearBtn').addEventListener('click', () => {
+  bgState.loadToken++;
+  bgState.img = null;
+  document.getElementById('bgInput').value = '';
+  updateBgSyncStatus(bgState.autoSync ? '連動待機中' : '未設定', !bgState.autoSync);
+  render();
+});
+
+document.getElementById('bgFitSelect').addEventListener('change', (e) => {
+  bgState.fit = e.target.value;
+  render();
+});
+
+document.getElementById('whiteFilterRange').addEventListener('input', (e) => {
+  const val = Number(e.target.value);
+  bgState.whiteAlpha = val / 100;
+  document.getElementById('whiteFilterVal').textContent = val;
+  render();
+});
+
+document.getElementById('bgBlurRange').addEventListener('input', (e) => {
+  const val = Number(e.target.value);
+  bgState.blur = val;
+  document.getElementById('bgBlurVal').textContent = val;
+  render();
+});
+
+document.getElementById('showGuideCheck').addEventListener('change', () => render());
+
+document.getElementById('clearAllBtn').addEventListener('click', () => {
+  bgState.loadToken++;
+  bgState.img = null;
+  document.getElementById('bgInput').value = '';
+  updateBgSyncStatus(bgState.autoSync ? '連動待機中' : '未設定', !bgState.autoSync);
+  PARTS.forEach((p) => {
+    p.loadToken++;
+    p.img = null;
+    p.offsetX = 0;
+    p.offsetY = 0;
+    p.scalePct = 100;
+    if (p.linked) {
+      p.statusText = p.autoSync ? '連動待機中' : '未設定';
+      p.isManual = !p.autoSync;
+    }
+  });
+  buildPartsUI();
+  render();
+});
+
+document.getElementById('downloadBtn').addEventListener('click', () => {
+  render(true);
+  const link = document.createElement('a');
+  link.download = 'spellcard_detail.png';
+  link.href = canvas.toDataURL('image/png');
+  render(false);
+  link.click();
+});
+
+buildPartsUI();
+render();
+</script>
+</body>
+</html>

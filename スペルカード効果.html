@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>スペカ効果ジェネレーター（攻撃前・攻撃後）</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; }
+  .preview-wrap { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
+  .preview-item { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  canvas { border: 1px solid #999; max-width: 100%; height: auto; background: transparent; }
+  table { border-collapse: collapse; margin-top: 8px; }
+  th, td { border: 1px solid #ccc; padding: 6px; text-align: left; }
+  textarea { width: 100%; height: 140px; }
+  button { padding: 5px 10px; cursor: pointer; }
+</style>
+</head>
+<body>
+
+<h1>スペカ効果ジェネレーター（攻撃前・攻撃後）</h1>
+
+
+<div class="preview-wrap">
+  <div class="preview-item">
+    <canvas id="preCanvas" width="640" height="250"></canvas>
+    <button id="downloadPreBtn" style="font-weight: bold;">攻撃前をPNG保存</button>
+  </div>
+  <div class="preview-item">
+    <canvas id="postCanvas" width="640" height="250"></canvas>
+    <button id="downloadPostBtn" style="font-weight: bold;">攻撃後をPNG保存</button>
+  </div>
+</div>
+
+<div style="margin-top: 8px;">
+  <button id="resetBtn">アイコンをすべてリセット</button>
+</div>
+
+
+<h2>スペカ効果設定</h2>
+<table>
+  <thead>
+    <tr>
+      <th>種別</th>
+      <th>アイコン（左から順）</th>
+    </tr>
+  </thead>
+  <tbody id="rowsBody"></tbody>
+</table>
+
+<script src="./images.js"></script>
+<script>
+// image.js 側の変数を受け取る（未配置でもエラーで止めない）
+const IMAGE_DATA = (typeof EMBEDDED_IMAGES !== 'undefined') ? EMBEDDED_IMAGES : {};
+    
+// ▼プルダウンに表示したいアイコンだけをカテゴリ別に列挙（拡張子 .png なし）
+const ICON_GROUPS = [
+  {
+    label: '強化・バフ',
+    items: ['yang-atk-up-s','yang-def-up-s','yin-atk-up-s','yin-def-up-s','agi-up-s','acc-up-s','eva-up-s','cri-atk-up-s','cri-def-up-s','cri-acc-up-s','cri-eva-up-s','focus-up-s']
+  },
+  {
+    label: '弱体・デバフ',
+    items: ['yang-atk-down-s','yang-def-down-s','yin-atk-down-s','yin-def-down-s','agi-down-s','acc-down-s','eva-down-s','cri-atk-down-s','cri-def-down-s','cri-acc-down-s','cri-eva-down-s','focus-down-s']
+  },
+  {
+    label: '霊力・結界・回復',
+    items: ['heal','recover-s','power-up-s','purification']
+  },
+  {
+    label: '結界異常・その他',
+    items: ['burn-s','poison-s','freeze-s','paralyze-s','blind-s','all-s','solo','sun-res','moon-res','earth-res','water-res','wood-res','metal-res','earth-res','star-res','non-res','moon-week','wood-week']
+  }
+];
+
+// ▼日本語表示の対応表（登録がない場合はファイル名がそのまま表示されます）
+const LABELS = {
+  'yang-atk-up-s':'陽攻アップ','yang-def-up-s':'陽防アップ','yin-atk-up-s':'陰攻アップ','yin-def-up-s':'陰防アップ','agi-up-s':'速力アップ','eva-up-s':'回避アップ','acc-up-s':'命中アップ','cri-atk-up-s':'CRI攻撃アップ','cri-def-up-s':'CRI防御アップ','cri-acc-up-s':'CRI命中アップ','cri-eva-up-s':'CRI回避アップ','focus-up-s':'注目アップ',
+  'yang-atk-down-s':'陽攻ダウン','yang-def-down-s':'陽防ダウン','yin-atk-down-s':'陰攻ダウン','yin-def-down-s':'陰防ダウン','agi-down-s':'速力ダウン','eva-down-s':'回避ダウン','acc-down-s':'命中ダウン','cri-atk-down-s':'CRI攻撃ダウン','cri-def-down-s':'CRI防御ダウン','cri-acc-down-s':'CRI命中ダウン','cri-eva-down-s':'CRI回避ダウン','focus-down-s':'注目ダウン',
+  'heal':'回復','power-up-s':'霊力アップ','recover-s':'強さ低下回復','purification':'禁止回復',
+  'burn-s':'燃焼付与','poison-s':'毒霧付与','freeze-s':'凍結付与','paralyze-s':'帯電付与','blind-s':'暗闇付与','all-s':'全体耐性アップ','solo':'単体耐性アップ','sun-res':'日属性耐性アップ','moon-res':'月属性耐性アップ','earth-res':'土属性耐性アップ','water-res':'水属性耐性アップ','wood-res':'木属性耐性アップ','metal-res':'金属製耐性アップ','star-res':'星属性耐性アップ','non-res':'無属性耐性アップ','moon-week':'月属性弱点付与','wood-week':'木属性弱点付与'
+};
+
+const getLabel = (key) => LABELS[key] || key;
+
+const CONFIG = {
+  canvasW: 640,
+  canvasH: 250,
+  iconStartX: 9,
+  iconY: 100,
+  iconSize: 120,
+  iconGap: 0,
+  maxPerRow: 5,
+  iconRowGap: 10
+};
+
+let iconSlots = 5;
+let isSecretMode = false;
+let normalConfigBackup = null;
+
+// before-attack.png / after-attack.png を自動割り当て
+const panels = {
+  pre: {
+    label: '攻撃前',
+    baseImg: 'before-attack',
+    icons: ['', '', '', '', '']
+  },
+  post: {
+    label: '攻撃後',
+    baseImg: 'after-attack',
+    icons: ['', '', '', '', '']
+  }
+};
+
+const loadedImages = {};
+
+const preCanvas = document.getElementById('preCanvas');
+const preCtx = preCanvas.getContext('2d');
+const postCanvas = document.getElementById('postCanvas');
+const postCtx = postCanvas.getContext('2d');
+
+function updateStatus() {
+  const el = document.getElementById('loadStatus');
+  if (el) el.textContent = `読み込み済み: ${Object.keys(loadedImages).length}件`;
+}
+
+function loadImageFromDataUrl(name, dataUrl) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      loadedImages[name] = img;
+      resolve();
+    };
+    img.onerror = () => resolve();
+    img.src = dataUrl;
+  });
+}
+
+function autoFitBaseSize() {
+  const img = loadedImages[panels.pre.baseImg] || loadedImages[panels.post.baseImg];
+  if (!img) return;
+  CONFIG.canvasW = img.width;
+  CONFIG.canvasH = img.height;
+  if (typeof buildConfigUI === 'function') buildConfigUI();
+}
+
+async function initEmbeddedImages() {
+  const entries = Object.entries(IMAGE_DATA);
+  if (entries.length === 0) return;
+  await Promise.all(entries.map(([name, dataUrl]) => loadImageFromDataUrl(name, dataUrl)));
+  if (typeof updateStatus === 'function') updateStatus();
+  renderAll();
+  sendPartsToParent();
+}
+
+function buildSelect(options, selectedValue, onChange) {
+  const select = document.createElement('select');
+  options.forEach((opt) => {
+    if (opt.group) {
+      if (!opt.items || opt.items.length === 0) return;
+      const group = document.createElement('optgroup');
+      group.label = opt.group;
+      opt.items.forEach((item) => {
+        const o = document.createElement('option');
+        o.value = item;
+        o.textContent = getLabel(item);
+        if (item === selectedValue) o.selected = true;
+        group.appendChild(o);
+      });
+      select.appendChild(group);
+    } else {
+      const o = document.createElement('option');
+      o.value = opt.value;
+      o.textContent = opt.label;
+      if (opt.value === selectedValue) o.selected = true;
+      select.appendChild(o);
+    }
+  });
+  select.addEventListener('change', () => {
+    onChange(select.value);
+    renderAll();
+  });
+  return select;
+}
+
+function buildRowsUI() {
+  const tbody = document.getElementById('rowsBody');
+  tbody.innerHTML = '';
+
+  const iconOptions = [{ value: '', label: '-' }].concat(
+    ICON_GROUPS.map((g) => ({ group: g.label, items: g.items }))
+  );
+
+  ['pre', 'post'].forEach((key) => {
+    const p = panels[key];
+    const tr = document.createElement('tr');
+
+    const tdLabel = document.createElement('td');
+    tdLabel.textContent = p.label;
+    tr.appendChild(tdLabel);
+
+    const tdIcons = document.createElement('td');
+    for (let s = 0; s < iconSlots; s++) {
+      tdIcons.appendChild(buildSelect(iconOptions, p.icons[s] || '', (val) => { p.icons[s] = val; }));
+    }
+    tr.appendChild(tdIcons);
+
+    tbody.appendChild(tr);
+  });
+}
+
+
+function drawImageOrPlaceholder(ctx, name, x, y, w, h) {
+  const img = name ? loadedImages[name] : null;
+  if (img) {
+    ctx.drawImage(img, x, y, w, h);
+    return;
+  }
+  ctx.save();
+  ctx.fillStyle = '#eee';
+  ctx.strokeStyle = '#999';
+  ctx.lineWidth = 1;
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeRect(x, y, w, h);
+  ctx.fillStyle = '#555';
+  ctx.font = '14px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(name || '未設定', x + w / 2, y + h / 2);
+  ctx.restore();
+}
+
+function renderPanel(canvas, ctx, p) {
+  const c = CONFIG;
+  canvas.width = Math.max(1, c.canvasW);
+  canvas.height = Math.max(1, c.canvasH);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // ベース画像（before-attack / after-attack）を描画
+  drawImageOrPlaceholder(ctx, p.baseImg, 0, 0, c.canvasW, c.canvasH);
+
+  // アイコンを左から詰めて描画
+  const maxCols = Math.max(1, c.maxPerRow);
+  let idx = 0;
+  p.icons.slice(0, iconSlots).forEach((iconName) => {
+    if (!iconName) return;
+    const col = idx % maxCols;
+    const row = Math.floor(idx / maxCols);
+    const ix = c.iconStartX + col * (c.iconSize + c.iconGap);
+    const iy = c.iconY + row * (c.iconSize + c.iconRowGap);
+    drawImageOrPlaceholder(ctx, iconName, ix, iy, c.iconSize, c.iconSize);
+    idx++;
+  });
+}
+
+function renderAll() {
+  renderPanel(preCanvas, preCtx, panels.pre);
+  renderPanel(postCanvas, postCtx, panels.post);
+}
+
+// ▼秘密スイッチ（コンソールに secret と入力で6枠化 / normal で5枠へ戻す）
+function enableSecretMode() {
+  if (!isSecretMode) {
+    isSecretMode = true;
+    iconSlots = 6;
+    while (panels.pre.icons.length < 6) panels.pre.icons.push('');
+    while (panels.post.icons.length < 6) panels.post.icons.push('');
+
+    // 通常時の設定を退避し、5枠と同じ横幅・縦中央に6個収まるよう調整
+    normalConfigBackup = {
+      iconSize: CONFIG.iconSize,
+      iconY: CONFIG.iconY,
+      maxPerRow: CONFIG.maxPerRow
+    };
+    const totalW = 5 * CONFIG.iconSize + 4 * CONFIG.iconGap;
+    const newSize = Math.max(1, Math.floor((totalW - 5 * CONFIG.iconGap) / 6));
+    CONFIG.iconY = Math.round(CONFIG.iconY + (CONFIG.iconSize - newSize) / 2);
+    CONFIG.iconSize = newSize;
+    CONFIG.maxPerRow = 6;
+
+    buildRowsUI();
+    if (typeof buildConfigUI === 'function') buildConfigUI();
+    renderAll();
+  }
+  return '秘密スイッチ起動：アイコン欄を6枠に対応しました（5枠に戻すには normal と入力）';
+}
+
+function disableSecretMode() {
+  if (isSecretMode) {
+    isSecretMode = false;
+    iconSlots = 5;
+    panels.pre.icons.length = 5;
+    panels.post.icons.length = 5;
+
+    if (normalConfigBackup) {
+      CONFIG.iconSize = normalConfigBackup.iconSize;
+      CONFIG.iconY = normalConfigBackup.iconY;
+      CONFIG.maxPerRow = normalConfigBackup.maxPerRow;
+    }
+
+    buildRowsUI();
+    if (typeof buildConfigUI === 'function') buildConfigUI();
+    renderAll();
+  }
+  return '通常モード（5枠）に戻しました';
+}
+
+Object.defineProperty(window, 'secret', {
+  get: enableSecretMode,
+  configurable: true
+});
+
+Object.defineProperty(window, 'normal', {
+  get: disableSecretMode,
+  configurable: true
+});
+// ▲ここまで
+
+
+document.getElementById('downloadPreBtn').addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.download = 'pre_effect.png';
+  link.href = preCanvas.toDataURL('image/png');
+  link.click();
+});
+
+document.getElementById('downloadPostBtn').addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.download = 'post_effect.png';
+  link.href = postCanvas.toDataURL('image/png');
+  link.click();
+});
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  panels.pre.icons = Array(iconSlots).fill('');
+  panels.post.icons = Array(iconSlots).fill('');
+  buildRowsUI();
+  renderAll();
+});
+
+buildRowsUI();
+if (typeof buildConfigUI === 'function') buildConfigUI();
+renderAll();
+initEmbeddedImages();
+
+// ▼ 本体（全体合成）との連携用
+function sendPartsToParent() {
+  if (!window.parent || window.parent === window) return;
+  window.parent.postMessage({
+    type: 'PART_IMAGE',
+    partKey: 'preEffect',
+    dataUrl: preCanvas.toDataURL('image/png')
+  }, '*');
+  window.parent.postMessage({
+    type: 'PART_IMAGE',
+    partKey: 'postEffect',
+    dataUrl: postCanvas.toDataURL('image/png')
+  }, '*');
+}
+
+window.addEventListener('message', (e) => {
+  if (e.source !== window.parent || !e.data) return;
+  if (e.data.type === 'REQUEST_PART') {
+    sendPartsToParent();
+  } else if (e.data.type === 'SECRET_MODE') {
+    if (e.data.enabled) enableSecretMode();
+    else disableSecretMode();
+    sendPartsToParent();
+  }
+});
+
+
+</script>
+</body>
+</html>

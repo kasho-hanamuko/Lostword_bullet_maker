@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>スペカ詳細欄ジェネレーター（左下パネル）</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; }
+  canvas { border: 1px solid #999; max-width: 100%; height: auto; display: block; margin-top: 10px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  table { border-collapse: collapse; margin-top: 8px; }
+  th, td { border: 1px solid #ccc; padding: 6px; text-align: left; }
+  textarea { width: 100%; height: 140px; }
+  button { padding: 5px 10px; cursor: pointer; }
+</style>
+</head>
+<body>
+
+<h1>スペカ詳細欄ジェネレーター（左下パネル）</h1>
+
+<canvas id="canvas" width="790" height="532"></canvas>
+
+<div class="toolbar">
+  <button id="downloadBtn" style="font-weight: bold;">PNG画像として保存</button>
+  <button id="resetBtn">初期値にリセット</button>
+</div>
+
+<h2>詳細設定</h2>
+<table>
+  <thead>
+    <tr>
+      <th>項目</th>
+      <th>設定内容</th>
+    </tr>
+  </thead>
+  <tbody id="formBody"></tbody>
+</table>
+
+<script src="./images.js"></script>
+<script>
+// image.js 側の変数を受け取る（未配置でもエラーで止めない）
+const IMAGE_DATA = (typeof EMBEDDED_IMAGES !== 'undefined') ? EMBEDDED_IMAGES : {};
+
+// ▼数字画像ファイル名の対応表（拡張子 .png なし）
+// 例：num-0.png〜num-9.png の場合は右側の値を 'num-0' などに書き換えてください
+const DIGIT_IMAGE_MAP = {
+  '0': '0',
+  '1': '1',
+  '2': '2',
+  '3': '3',
+  '4': '4',
+  '5': '5',
+  '6': '6',
+  '7': '7',
+  '8': '8',
+  '9': '9'
+};
+
+// ▼CP画像ファイル名の候補（拡張子 .png なし）。先に見つかったものが自動割り当てされます
+const DEFAULT_CP_CANDIDATES = ['cp', 'CP'];
+
+// 日本語表示の対応表（必要に応じて追記）
+const LABELS = {};
+const getLabel = (key) => LABELS[key] || key;
+
+const CONFIG = {
+  canvasW: 790,
+  canvasH: 532,
+  // ベース自動描画時の見た目
+  borderRadius: 24,
+  headerW: 214,
+  headerH: 96,
+  headerTitleX: 104,
+  headerTitleY: 48,
+  headerTitleSize: 40,
+  // 期待威力（右端基準・下揃えで数字画像とCP画像を配置）
+  powerRightX: 742,
+  powerBottomY: 78,
+  digitH: 60,
+  digitGap: -16,
+  cpH: 46,
+  cpGap: 8,
+  cpOffsetY: 0,
+  // 下段テキスト（名称・レベル・種別・対象）
+  textStartX: 28,
+  textStartY: 168,
+  textLineGap: 66,
+  textSize: 42,
+  textMaxW: 734
+};
+
+const DEFAULT_STATE = {
+  baseImg: '',       // 空文字のときは自動描画。ベース画像名を指定すれば固定可能
+  headerTitle: '期待威力',
+  powerText: '148',  // 各桁を DIGIT_IMAGE_MAP の画像に変換して描画
+  showCp: true,      // 右端に CP 画像を表示するか
+  cpImg: '',         // 読み込み時に DEFAULT_CP_CANDIDATES から自動割り当て
+  lines: [
+    { label: '[名称]',   value: '失念「意図不明使者目録」' },
+    { label: '[レベル]', value: 'Lv.5' },
+    { label: '[種別]',   value: 'スペルカード' },
+    { label: '[対象]',   value: '全体' }
+  ]
+};
+
+function cloneDefaultState() {
+  return JSON.parse(JSON.stringify(DEFAULT_STATE));
+}
+
+let state = cloneDefaultState();
+
+const loadedImages = {};
+const yellowDigitCache = {};
+const base64Store = {}; // 公開時に削除OK
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+// 公開時に削除OK
+function updateStatus() {
+  const el = document.getElementById('loadStatus');
+  if (!el) return;
+  const digitCount = Object.values(DIGIT_IMAGE_MAP).filter((name) => Boolean(loadedImages[name])).length;
+  const cpStatus = state.cpImg && loadedImages[state.cpImg] ? 'あり' : '未設定';
+  el.textContent = `読み込み済み: ${Object.keys(loadedImages).length}件（数字: ${digitCount}/10, CP: ${cpStatus}）`;
+}
+
+function getAllImageNames() {
+  return Object.keys(loadedImages).sort((a, b) => a.localeCompare(b, 'ja'));
+}
+
+function autoAssignDefaultImages() {
+  if (!state.cpImg) {
+    const found = DEFAULT_CP_CANDIDATES.find((name) => Boolean(loadedImages[name]));
+    if (found) state.cpImg = found;
+  }
+}
+
+function normalizeDigits(text) {
+  return String(text || '')
+    .replace(/[０-９]/g, (s) => String.fromCharCode(s.charCodeAt(0) - 0xFEE0))
+    .replace(/[^0-9]/g, '');
+}
+
+function getYellowImage(name, img) {
+  if (yellowDigitCache[name]) return yellowDigitCache[name];
+  if (!img.width || !img.height) return img;
+
+  const off = document.createElement('canvas');
+  off.width = img.width;
+  off.height = img.height;
+  const octx = off.getContext('2d', { willReadFrequently: true });
+  octx.drawImage(img, 0, 0);
+
+  const imgData = octx.getImageData(0, 0, off.width, off.height);
+  const d = imgData.data;
+
+  const edgeMax = 0.32;            // これ以下の暗さ（濃いグレーの縁）はそのまま残す
+  const midLum  = 0.72;            // 内側の影色（ゴールド）を当てる明るさ
+  const shadow  = [238, 178, 22];  // 影部分の黄色 (R, G, B)
+  const bright  = [255, 240, 88];  // 明るい部分の黄色 (R, G, B)
+
+  for (let i = 0; i < d.length; i += 4) {
+    const a = d[i + 3];
+    if (a === 0) continue; // 透過背景はそのまま
+
+    const r = d[i];
+    const g = d[i + 1];
+    const b = d[i + 2];
+    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+
+    if (lum <= edgeMax) continue;
+
+    if (lum <= midLum) {
+      const t = (lum - edgeMax) / (midLum - edgeMax);
+      d[i]     = Math.round(r + (shadow[0] - r) * t);
+      d[i + 1] = Math.round(g + (shadow[1] - g) * t);
+      d[i + 2] = Math.round(b + (shadow[2] - b) * t);
+    } else {
+      const t = (lum - midLum) / (1 - midLum);
+      d[i]     = Math.round(shadow[0] + (bright[0] - shadow[0]) * t);
+      d[i + 1] = Math.round(shadow[1] + (bright[1] - shadow[1]) * t);
+      d[i + 2] = Math.round(shadow[2] + (bright[2] - shadow[2]) * t);
+    }
+  }
+
+  octx.putImageData(imgData, 0, 0);
+  yellowDigitCache[name] = off;
+  return off;
+}
+
+function loadImageFromDataUrl(name, dataUrl) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      loadedImages[name] = img;
+      delete yellowDigitCache[name];
+      base64Store[name] = dataUrl; // 公開時に削除OK
+      resolve();
+    };
+    img.onerror = () => resolve();
+    img.src = dataUrl;
+  });
+}
+
+function autoFitBaseSize() {
+  const img = state.baseImg ? loadedImages[state.baseImg] : null;
+  if (!img) return;
+  CONFIG.canvasW = img.width;
+  CONFIG.canvasH = img.height;
+  if (typeof buildConfigUI === 'function') buildConfigUI();
+}
+
+async function initEmbeddedImages() {
+  const entries = Object.entries(IMAGE_DATA);
+  if (entries.length === 0) return;
+  await Promise.all(entries.map(([name, dataUrl]) => loadImageFromDataUrl(name, dataUrl)));
+  autoAssignDefaultImages();
+  if (typeof updateStatus === 'function') updateStatus();
+  buildFormUI();
+  render();
+  sendPartsToParent();
+}
+
+function buildSelect(options, selectedValue, onChange) {
+  const select = document.createElement('select');
+  options.forEach((opt) => {
+    const o = document.createElement('option');
+    o.value = opt.value;
+    o.textContent = opt.label;
+    if (opt.value === selectedValue) o.selected = true;
+    select.appendChild(o);
+  });
+  select.addEventListener('change', () => {
+    onChange(select.value);
+    render();
+  });
+  return select;
+}
+
+function addSingleImageRow(file, onLoaded) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const name = file.name.replace(/\.[^.]+$/, '');
+    await loadImageFromDataUrl(name, reader.result);
+    onLoaded(name);
+    if (typeof updateStatus === 'function') updateStatus();
+    buildFormUI();
+    render();
+  };
+  reader.readAsDataURL(file);
+}
+
+function buildFormUI() {
+  const tbody = document.getElementById('formBody');
+  tbody.innerHTML = '';
+
+  const names = getAllImageNames();
+  const baseOptions = [{ value: '', label: '自動描画（画像なし）' }].concat(
+    names.map((n) => ({ value: n, label: getLabel(n) }))
+  );
+  const imgOptions = [{ value: '', label: 'なし' }].concat(
+    names.map((n) => ({ value: n, label: getLabel(n) }))
+  );
+
+  // 1. ベース画像
+  {
+    const tr = document.createElement('tr');
+    const td1 = document.createElement('td');
+    td1.textContent = 'ベース画像';
+    const td2 = document.createElement('td');
+
+    td2.appendChild(buildSelect(baseOptions, state.baseImg, (val) => { state.baseImg = val; }));
+
+    const singleInput = document.createElement('input');
+    singleInput.type = 'file';
+    singleInput.accept = 'image/*';
+    singleInput.style.marginLeft = '8px';
+    singleInput.addEventListener('change', (e) => {
+      addSingleImageRow(e.target.files[0], (name) => {
+        state.baseImg = name;
+        autoFitBaseSize();
+      });
+    });
+    td2.appendChild(singleInput);
+
+    tr.append(td1, td2);
+    tbody.appendChild(tr);
+  }
+
+  // 2. 期待威力（数値 → 各桁を黄色画像化して配置）
+  {
+    const tr = document.createElement('tr');
+    const td1 = document.createElement('td');
+    td1.textContent = '期待威力（数字画像）';
+    const td2 = document.createElement('td');
+
+    const numInput = document.createElement('input');
+    numInput.type = 'text';
+    numInput.inputMode = 'numeric';
+    numInput.value = state.powerText;
+    numInput.size = 10;
+    numInput.placeholder = '例: 148';
+    numInput.addEventListener('input', () => {
+      state.powerText = numInput.value;
+      render();
+    });
+
+    const note = document.createElement('span');
+    note.style.marginLeft = '8px';
+    note.style.fontSize = '12px';
+    note.style.color = '#555';
+    note.textContent = '（0〜9を黄色変換して右端から並べます）';
+
+    td2.append(numInput, note);
+    tr.append(td1, td2);
+    tbody.appendChild(tr);
+  }
+
+  // 3. CP画像
+  {
+    const tr = document.createElement('tr');
+    const td1 = document.createElement('td');
+    td1.textContent = 'CP画像';
+    const td2 = document.createElement('td');
+
+    const showLabel = document.createElement('label');
+    showLabel.style.marginRight = '10px';
+    const showCheck = document.createElement('input');
+    showCheck.type = 'checkbox';
+    showCheck.checked = state.showCp;
+    showCheck.addEventListener('change', () => {
+      state.showCp = showCheck.checked;
+      render();
+    });
+    showLabel.append(showCheck, ' 表示する');
+
+    const imgSelect = buildSelect(imgOptions, state.cpImg, (val) => {
+      state.cpImg = val;
+      if (typeof updateStatus === 'function') updateStatus();
+    });
+
+    const singleInput = document.createElement('input');
+    singleInput.type = 'file';
+    singleInput.accept = 'image/*';
+    singleInput.style.marginLeft = '8px';
+    singleInput.addEventListener('change', (e) => {
+      addSingleImageRow(e.target.files[0], (name) => {
+        state.cpImg = name;
+        state.showCp = true;
+      });
+    });
+
+    td2.append(showLabel, imgSelect, singleInput);
+    tr.append(td1, td2);
+    tbody.appendChild(tr);
+  }
+
+  // 4. 名称・レベル・種別（種族）・対象
+  state.lines.forEach((line, idx) => {
+    const tr = document.createElement('tr');
+
+    const td1 = document.createElement('td');
+    const lblInput = document.createElement('input');
+    lblInput.type = 'text';
+    lblInput.value = line.label;
+    lblInput.size = 10;
+    lblInput.title = '見出しラベル（必要に応じて変更可能）';
+    lblInput.addEventListener('input', () => {
+      line.label = lblInput.value;
+      render();
+    });
+    td1.appendChild(lblInput);
+
+    const td2 = document.createElement('td');
+    const valInput = document.createElement('input');
+    valInput.type = 'text';
+    valInput.value = line.value;
+    valInput.size = 34;
+    valInput.placeholder = `項目${idx + 1}の内容を入力`;
+    valInput.addEventListener('input', () => {
+      line.value = valInput.value;
+      render();
+    });
+    td2.appendChild(valInput);
+
+    tr.append(td1, td2);
+    tbody.appendChild(tr);
+  });
+}
+
+// ▼公開時に削除OK（座標微調整UI）
+function buildConfigUI() {
+  const panel = document.getElementById('configPanel');
+  if (!panel) return;
+  panel.innerHTML = '';
+  Object.keys(CONFIG).forEach((key) => {
+    const label = document.createElement('label');
+    label.style.marginRight = '10px';
+    label.textContent = `${key}: `;
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.value = CONFIG[key];
+    input.style.width = '64px';
+    input.addEventListener('input', () => {
+      CONFIG[key] = Number(input.value) || 0;
+      render();
+    });
+    label.appendChild(input);
+    panel.appendChild(label);
+  });
+}
+// ▲ここまで
+
+function drawRoundedRectPath(x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+function drawDefaultBase() {
+  const c = CONFIG;
+  const w = c.canvasW;
+  const h = c.canvasH;
+
+  ctx.save();
+  drawRoundedRectPath(2, 2, w - 4, h - 4, c.borderRadius);
+
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+  grad.addColorStop(1, 'rgba(248, 245, 232, 0.96)');
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  ctx.save();
+  ctx.clip();
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(c.headerW, 0);
+  ctx.lineTo(c.headerW + 18, c.headerH);
+  ctx.lineTo(0, c.headerH);
+  ctx.closePath();
+  ctx.fillStyle = '#335275';
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(51, 82, 117, 0.2)';
+  ctx.fillRect(0, c.headerH, w, 3);
+  ctx.restore();
+
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(180, 185, 195, 0.8)';
+  ctx.stroke();
+
+  if (state.headerTitle) {
+    ctx.font = `bold ${c.headerTitleSize}px sans-serif`;
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(state.headerTitle, c.headerTitleX, c.headerTitleY);
+  }
+  ctx.restore();
+}
+
+function drawPlaceholder(label, x, y, w, h) {
+  ctx.save();
+  ctx.fillStyle = '#eee';
+  ctx.strokeStyle = '#999';
+  ctx.lineWidth = 1;
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeRect(x, y, w, h);
+  ctx.fillStyle = '#555';
+  ctx.font = `bold ${Math.max(12, Math.floor(h * 0.45))}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, x + w / 2, y + h / 2);
+  ctx.restore();
+}
+
+function renderPowerImages() {
+  const c = CONFIG;
+  let cursorX = c.powerRightX;
+
+  // 1. CP画像を右端に配置
+  if (state.showCp) {
+    const cpH = Math.max(1, c.cpH);
+    const cpImg = state.cpImg ? loadedImages[state.cpImg] : null;
+    const cpW = cpImg && cpImg.height ? (cpImg.width / cpImg.height) * cpH : cpH * 1.6;
+    const cpX = cursorX - cpW;
+    const cpY = c.powerBottomY - cpH + c.cpOffsetY;
+
+    if (cpImg) {
+      ctx.drawImage(cpImg, cpX, cpY, cpW, cpH);
+    } else {
+      drawPlaceholder('CP', cpX, cpY, cpW, cpH);
+    }
+    cursorX = cpX - c.cpGap;
+  }
+
+  // 2. 数字画像を右（一の位）から左へ黄色化して配置
+  const digits = normalizeDigits(state.powerText);
+  if (!digits) return;
+
+  const digitH = Math.max(1, c.digitH);
+  for (let i = digits.length - 1; i >= 0; i--) {
+    const ch = digits[i];
+    const imgName = DIGIT_IMAGE_MAP[ch] || ch;
+    const img = loadedImages[imgName];
+    const drawW = img && img.height ? (img.width / img.height) * digitH : digitH * 0.72;
+    const dx = cursorX - drawW;
+    const dy = c.powerBottomY - digitH;
+
+    if (img) {
+      const yellowImg = getYellowImage(imgName, img);
+      ctx.drawImage(yellowImg, dx, dy, drawW, digitH);
+    } else {
+      drawPlaceholder(ch, dx, dy, drawW, digitH);
+    }
+    cursorX = dx - c.digitGap;
+  }
+}
+
+function render() {
+  const c = CONFIG;
+  canvas.width = Math.max(1, c.canvasW);
+  canvas.height = Math.max(1, c.canvasH);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // 1. ベース描画
+  if (state.baseImg && loadedImages[state.baseImg]) {
+    ctx.drawImage(loadedImages[state.baseImg], 0, 0, c.canvasW, c.canvasH);
+  } else {
+    drawDefaultBase();
+  }
+
+  // 2. 期待威力（数字画像＋CP画像）
+  renderPowerImages();
+
+  // 3. 下段テキスト（名称・レベル・種別・対象）
+  ctx.save();
+  ctx.font = `bold ${c.textSize}px sans-serif`;
+  ctx.fillStyle = '#26344a';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+
+  state.lines.forEach((line, idx) => {
+    const text = `${line.label}${line.value}`;
+    const y = c.textStartY + idx * c.textLineGap;
+    if (c.textMaxW > 0) {
+      ctx.fillText(text, c.textStartX, y, c.textMaxW);
+    } else {
+      ctx.fillText(text, c.textStartX, y);
+    }
+  });
+  ctx.restore();
+}
+
+
+document.getElementById('downloadBtn').addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.download = 'spellcard_info.png';
+  link.href = canvas.toDataURL('image/png');
+  link.click();
+});
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  const keepBase = state.baseImg;
+  const keepCp = state.cpImg;
+  state = cloneDefaultState();
+  if (keepBase) state.baseImg = keepBase;
+  if (keepCp) state.cpImg = keepCp;
+  autoAssignDefaultImages();
+  buildFormUI();
+  render();
+});
+
+buildFormUI();
+if (typeof buildConfigUI === 'function') buildConfigUI();
+render();
+initEmbeddedImages();
+
+// ▼ 本体（全体合成）との連携用
+function sendPartsToParent() {
+  if (!window.parent || window.parent === window) return;
+  window.parent.postMessage({
+    type: 'PART_IMAGE',
+    partKey: 'info',
+    dataUrl: canvas.toDataURL('image/png')
+  }, '*');
+}
+
+window.addEventListener('message', (e) => {
+  if (e.source !== window.parent || !e.data) return;
+  if (e.data.type === 'REQUEST_PART') {
+    sendPartsToParent();
+  }
+});
+
+</script>
+</body>
+</html>

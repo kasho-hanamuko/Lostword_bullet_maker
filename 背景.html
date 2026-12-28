@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>背景制作ジェネレーター（1,2,1,2,3配置）</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; }
+  canvas { border: 1px solid #999; max-width: 100%; height: auto; display: block; background: #222; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+  .box { border: 1px solid #ccc; padding: 10px; margin-top: 12px; background: #fafafa; }
+  .box h2 { margin: 0 0 8px; font-size: 16px; }
+  table { border-collapse: collapse; width: 100%; max-width: 1000px; background: #fff; }
+  th, td { border: 1px solid #ccc; padding: 6px; text-align: left; font-size: 13px; }
+  input[type="number"] { width: 60px; }
+  textarea { width: 100%; height: 110px; margin-top: 6px; }
+  button { padding: 5px 10px; cursor: pointer; }
+  .preset-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; align-items: center; }
+  .note { font-size: 12px; color: #555; margin: 4px 0 0; }
+</style>
+</head>
+<body>
+
+<h1>背景制作ジェネレーター（1, 2, 1, 2, 3 配置）</h1>
+
+<canvas id="canvas" width="1280" height="720"></canvas>
+
+<div class="toolbar">
+  <button id="downloadBtn" style="font-weight: bold;">PNG画像として保存</button>
+  <label><input type="checkbox" id="showGuideCheck" checked> 未配置のガイド枠を表示</label>
+  <label><input type="checkbox" id="fillSlotBgCheck" checked> 枠内を白で下地塗り</label>
+  <button id="clearAllBtn" type="button">画像をすべてクリア</button>
+</div>
+
+<div class="box">
+  <h2>ベース背景画像</h2>
+  <div class="toolbar" style="margin: 0;">
+    <input type="file" id="bgInput" accept="image/*">
+    <button id="bgClearBtn" type="button">解除</button>
+    <label>背景フィット:
+      <select id="bgFitSelect">
+        <option value="cover" selected>画面いっぱいに合わせる（中央基準）</option>
+        <option value="contain">全体が収まるように表示</option>
+        <option value="stretch">サイズに引き伸ばす</option>
+      </select>
+    </label>
+  </div>
+  <div class="toolbar" style="margin: 8px 0 0;">
+    <label>白フィルター:
+      <input type="range" id="whiteFilterRange" min="0" max="90" value="0">
+      <span id="whiteFilterVal">0</span>%
+    </label>
+    <label>全体ぼかし:
+      <input type="range" id="bgBlurRange" min="0" max="20" step="0.5" value="0">
+      <span id="bgBlurVal">0</span>px
+    </label>
+    <label><input type="checkbox" id="blurCardsCheck"> カード配置後にまとめてぼかす</label>
+  </div>
+  <p class="note">※ 添付いただいた Equip 画面の画像をベース画像として読み込んでください。</p>
+</div>
+
+<div class="box">
+  <h2>割り当てる3つの画像（左から 1, 2, 1, 2, 3 の順）</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>スロット</th>
+        <th>画像ファイル</th>
+        <th>サイズ調整</th>
+        <th>微調整（X / Y / 倍率%）</th>
+        <th>操作</th>
+      </tr>
+    </thead>
+    <tbody id="cardsBody"></tbody>
+  </table>
+</div>
+
+<details style="margin-top: 12px;" open>
+  <summary>配置範囲プリセット・座標微調整</summary>
+  <div class="box" style="margin-top: 6px;">
+    <div class="preset-bar">
+      <span>プリセット（1280×720基準の概算）:</span>
+      <button type="button" data-preset="full">カード全体（枠〜下端まで）</button>
+      <button type="button" data-preset="innerAll">色枠内・全体（下端まで）</button>
+      <button type="button" data-preset="artOnly">スペカ絵のみ（色枠・絵札を残す）</button>
+    </div>
+    <div id="configPanel"></div>
+  </div>
+</details>
+
+<!-- ▼公開時に削除OK（ベース画像Base64埋め込み用） -->
+<details id="devExport" style="margin-top: 12px;">
+  <summary>公開用：ベース背景画像のBase64コード生成</summary>
+  <p class="note">ベース画像だけをあらかじめ固定したい場合は、読み込み後に下のボタンを押し、出力をコード内の <code>const EMBEDDED_BG = '';</code> に貼り付けます。</p>
+  <button id="exportBgBtn" type="button" style="margin-top: 6px;">ベース背景のBase64を生成</button>
+  <textarea id="exportOutput" readonly></textarea>
+</details>
+<!-- ▲ここまで -->
+
+<script>
+// 公開時にベース背景を固定したい場合、ここにDataURL文字列を貼り付ける
+const EMBEDDED_BG = '';
+
+// 左から 1, 2, 1, 2, 3 番目を割り当てるインデックス配列（0=画像1, 1=画像2, 2=画像3）
+const SLOT_ORDER = [0, 1, 0, 1, 2];
+
+// 1280×720 基準の配置プリセット（目視計測の概算値）
+const PRESETS = {
+  full: {
+    canvasW: 1280,
+    canvasH: 720,
+    startX: 8,
+    y: 74,
+    cardW: 247,
+    cardH: 543,
+    gapX: 7,
+    radius: 14
+  },
+  innerAll: {
+    canvasW: 1280,
+    canvasH: 720,
+    startX: 15,
+    y: 89,
+    cardW: 233,
+    cardH: 521,
+    gapX: 21,
+    radius: 8
+  },
+  artOnly: {
+    canvasW: 1280,
+    canvasH: 720,
+    startX: 15,
+    y: 89,
+    cardW: 233,
+    cardH: 378,
+    gapX: 21,
+    radius: 4
+  }
+};
+
+const CONFIG = Object.assign({}, PRESETS.full);
+
+const CONFIG_LABELS = {
+  canvasW: '幅(W)',
+  canvasH: '高さ(H)',
+  startX: '開始X',
+  y: '開始Y',
+  cardW: '枠の幅',
+  cardH: '枠の高さ',
+  gapX: '横の間隔',
+  radius: '角丸'
+};
+
+const bgState = {
+  img: null,
+  dataUrl: '', // 公開時に削除OK
+  fit: 'cover',
+  whiteAlpha: 0,
+  blur: 0,
+  blurWithCards: false
+};
+
+const cards = [
+  { label: '画像1（1番目・3番目）', img: null, fitMode: 'cover', offsetX: 0, offsetY: 0, scalePct: 100 },
+  { label: '画像2（2番目・4番目）', img: null, fitMode: 'cover', offsetX: 0, offsetY: 0, scalePct: 100 },
+  { label: '画像3（5番目）',        img: null, fitMode: 'cover', offsetX: 0, offsetY: 0, scalePct: 100 }
+];
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+function loadImageFromDataUrl(dataUrl) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(file);
+  });
+}
+
+function drawRoundedRectPath(targetCtx, x, y, w, h, r) {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  targetCtx.beginPath();
+  targetCtx.moveTo(x + rr, y);
+  targetCtx.arcTo(x + w, y, x + w, y + h, rr);
+  targetCtx.arcTo(x + w, y + h, x, y + h, rr);
+  targetCtx.arcTo(x, y + h, x, y, rr);
+  targetCtx.arcTo(x, y, x + w, y, rr);
+  targetCtx.closePath();
+}
+
+function drawImageBlurredWithEdgeFix(targetCtx, source, w, h, blurPx) {
+  const pad = Math.ceil(blurPx * 2);
+  const tmp = document.createElement('canvas');
+  tmp.width = w + pad * 2;
+  tmp.height = h + pad * 2;
+  const tctx = tmp.getContext('2d');
+
+  // 四辺の端ピクセルを外側へ引き伸ばして透けを軽減
+  tctx.drawImage(source, 0, 0, 1, h, 0, pad, pad, h);
+  tctx.drawImage(source, w - 1, 0, 1, h, pad + w, pad, pad, h);
+  tctx.drawImage(source, 0, 0, w, 1, pad, 0, w, pad);
+  tctx.drawImage(source, 0, h - 1, w, 1, pad, pad + h, w, pad);
+  tctx.drawImage(source, 0, 0, 1, 1, 0, 0, pad, pad);
+  tctx.drawImage(source, w - 1, 0, 1, 1, pad + w, 0, pad, pad);
+  tctx.drawImage(source, 0, h - 1, 1, 1, 0, pad + h, pad, pad);
+  tctx.drawImage(source, w - 1, h - 1, 1, 1, pad + w, pad + h, pad, pad);
+  tctx.drawImage(source, pad, pad);
+
+  targetCtx.save();
+  targetCtx.filter = `blur(${blurPx}px)`;
+  targetCtx.drawImage(tmp, -pad, -pad);
+  targetCtx.restore();
+}
+
+function drawBackground(targetCtx, w, h) {
+  if (!bgState.img) {
+    targetCtx.fillStyle = '#cfd4dc';
+    targetCtx.fillRect(0, 0, w, h);
+    return;
+  }
+
+  const img = bgState.img;
+  let dw = w;
+  let dh = h;
+  let dx = 0;
+  let dy = 0;
+
+  if (bgState.fit === 'cover') {
+    const s = Math.max(w / img.width, h / img.height);
+    dw = img.width * s;
+    dh = img.height * s;
+    dx = (w - dw) / 2;
+    dy = (h - dh) / 2;
+  } else if (bgState.fit === 'contain') {
+    const s = Math.min(w / img.width, h / img.height);
+    dw = img.width * s;
+    dh = img.height * s;
+    dx = (w - dw) / 2;
+    dy = (h - dh) / 2;
+    targetCtx.fillStyle = '#000000';
+    targetCtx.fillRect(0, 0, w, h);
+  }
+
+  if (bgState.blur > 0 && !bgState.blurWithCards) {
+    const off = document.createElement('canvas');
+    off.width = w;
+    off.height = h;
+    off.getContext('2d').drawImage(img, dx, dy, dw, dh);
+    drawImageBlurredWithEdgeFix(targetCtx, off, w, h, bgState.blur);
+  } else {
+    targetCtx.drawImage(img, dx, dy, dw, dh);
+  }
+}
+
+function drawCardSlot(targetCtx, slotIndex, cardIdx, showGuide, fillSlotBg) {
+  const c = CONFIG;
+  const x = c.startX + slotIndex * (c.cardW + c.gapX);
+  const y = c.y;
+  const w = Math.max(1, c.cardW);
+  const h = Math.max(1, c.cardH);
+  const card = cards[cardIdx];
+
+  if (!card.img) {
+    if (!showGuide) return;
+    targetCtx.save();
+    drawRoundedRectPath(targetCtx, x, y, w, h, c.radius);
+    targetCtx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    targetCtx.fill();
+    targetCtx.lineWidth = 3;
+    targetCtx.setLineDash([8, 6]);
+    targetCtx.strokeStyle = '#1e88e5';
+    targetCtx.stroke();
+    targetCtx.setLineDash([]);
+    targetCtx.fillStyle = '#1a2b44';
+    targetCtx.font = 'bold 28px sans-serif';
+    targetCtx.textAlign = 'center';
+    targetCtx.textBaseline = 'middle';
+    targetCtx.fillText(`枠${slotIndex + 1}`, x + w / 2, y + h / 2 - 18);
+    targetCtx.font = 'bold 20px sans-serif';
+    targetCtx.fillText(`（画像${cardIdx + 1}）`, x + w / 2, y + h / 2 + 18);
+    targetCtx.restore();
+    return;
+  }
+
+  const img = card.img;
+  const userScale = Math.max(0.01, (card.scalePct || 100) / 100);
+  let drawW = w;
+  let drawH = h;
+
+  if (card.fitMode === 'cover') {
+    const s = Math.max(w / img.width, h / img.height);
+    drawW = img.width * s * userScale;
+    drawH = img.height * s * userScale;
+  } else if (card.fitMode === 'contain') {
+    const s = Math.min(w / img.width, h / img.height);
+    drawW = img.width * s * userScale;
+    drawH = img.height * s * userScale;
+  } else {
+    drawW = w * userScale;
+    drawH = h * userScale;
+  }
+
+  const drawX = x + (w - drawW) / 2 + card.offsetX;
+  const drawY = y + (h - drawH) / 2 + card.offsetY;
+
+  targetCtx.save();
+  drawRoundedRectPath(targetCtx, x, y, w, h, c.radius);
+  targetCtx.clip();
+
+  if (fillSlotBg) {
+    targetCtx.fillStyle = '#ffffff';
+    targetCtx.fillRect(x, y, w, h);
+  }
+  targetCtx.drawImage(img, drawX, drawY, drawW, drawH);
+  targetCtx.restore();
+}
+
+function render(forExport = false) {
+  const w = Math.max(1, CONFIG.canvasW);
+  const h = Math.max(1, CONFIG.canvasH);
+  canvas.width = w;
+  canvas.height = h;
+
+  const showGuide = !forExport && document.getElementById('showGuideCheck').checked;
+  const fillSlotBg = document.getElementById('fillSlotBgCheck').checked;
+
+  // 合成先（カードごとぼかす場合は一時キャンバスへ描画してからぼかす）
+  const needCombinedBlur = bgState.blur > 0 && bgState.blurWithCards;
+  const workCanvas = needCombinedBlur ? document.createElement('canvas') : canvas;
+  if (needCombinedBlur) {
+    workCanvas.width = w;
+    workCanvas.height = h;
+  }
+  const wctx = workCanvas.getContext('2d');
+  wctx.clearRect(0, 0, w, h);
+
+  drawBackground(wctx, w, h);
+
+  SLOT_ORDER.forEach((cardIdx, slotIndex) => {
+    drawCardSlot(wctx, slotIndex, cardIdx, showGuide, fillSlotBg);
+  });
+
+  if (needCombinedBlur) {
+    ctx.clearRect(0, 0, w, h);
+    drawImageBlurredWithEdgeFix(ctx, workCanvas, w, h, bgState.blur);
+  }
+
+  // 白フィルターは仕上げとして最前面へ重ねる
+  if (bgState.whiteAlpha > 0) {
+    ctx.save();
+    ctx.fillStyle = `rgba(255, 255, 255, ${bgState.whiteAlpha})`;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  }
+}
+
+function buildCardsUI() {
+  const tbody = document.getElementById('cardsBody');
+  tbody.innerHTML = '';
+
+  cards.forEach((card) => {
+    const tr = document.createElement('tr');
+
+    const tdLabel = document.createElement('td');
+    tdLabel.textContent = card.label;
+    tr.appendChild(tdLabel);
+
+    const tdFile = document.createElement('td');
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = 'image/*';
+    fileInput.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const dataUrl = await readFileAsDataUrl(file);
+      if (dataUrl) {
+        card.img = await loadImageFromDataUrl(dataUrl);
+        render();
+      }
+    });
+    tdFile.appendChild(fileInput);
+    tr.appendChild(tdFile);
+
+    const tdFit = document.createElement('td');
+    const fitSelect = document.createElement('select');
+    [
+      { value: 'cover', label: '枠にぴったり（切り抜き）' },
+      { value: 'contain', label: '全体を収める（余白あり）' },
+      { value: 'stretch', label: '枠に引き伸ばす' }
+    ].forEach((opt) => {
+      const o = document.createElement('option');
+      o.value = opt.value;
+      o.textContent = opt.label;
+      if (opt.value === card.fitMode) o.selected = true;
+      fitSelect.appendChild(o);
+    });
+    fitSelect.addEventListener('change', () => {
+      card.fitMode = fitSelect.value;
+      render();
+    });
+    tdFit.appendChild(fitSelect);
+    tr.appendChild(tdFit);
+
+    const tdTune = document.createElement('td');
+    const makeNum = (text, val, onChange) => {
+      const lbl = document.createElement('label');
+      lbl.style.marginRight = '6px';
+      lbl.textContent = text;
+      const inp = document.createElement('input');
+      inp.type = 'number';
+      inp.value = val;
+      inp.addEventListener('input', () => {
+        onChange(Number(inp.value) || 0);
+        render();
+      });
+      lbl.appendChild(inp);
+      return { lbl, inp };
+    };
+    const xCtrl = makeNum('X:', card.offsetX, (v) => { card.offsetX = v; });
+    const yCtrl = makeNum('Y:', card.offsetY, (v) => { card.offsetY = v; });
+    const sCtrl = makeNum('倍率:', card.scalePct, (v) => { card.scalePct = Math.max(1, v); });
+    tdTune.append(xCtrl.lbl, yCtrl.lbl, sCtrl.lbl);
+    tr.appendChild(tdTune);
+
+    const tdAct = document.createElement('td');
+    const resetPosBtn = document.createElement('button');
+    resetPosBtn.type = 'button';
+    resetPosBtn.textContent = '位置リセット';
+    resetPosBtn.style.marginRight = '4px';
+    resetPosBtn.addEventListener('click', () => {
+      card.offsetX = 0;
+      card.offsetY = 0;
+      card.scalePct = 100;
+      xCtrl.inp.value = 0;
+      yCtrl.inp.value = 0;
+      sCtrl.inp.value = 100;
+      render();
+    });
+
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.textContent = '解除';
+    clearBtn.addEventListener('click', () => {
+      card.img = null;
+      fileInput.value = '';
+      render();
+    });
+
+    tdAct.append(resetPosBtn, clearBtn);
+    tr.appendChild(tdAct);
+
+    tbody.appendChild(tr);
+  });
+}
+
+function buildConfigUI() {
+  const panel = document.getElementById('configPanel');
+  panel.innerHTML = '';
+  Object.keys(CONFIG).forEach((key) => {
+    const lbl = document.createElement('label');
+    lbl.style.marginRight = '12px';
+    lbl.style.display = 'inline-block';
+    lbl.style.marginTop = '4px';
+    lbl.textContent = `${CONFIG_LABELS[key] || key}: `;
+    const inp = document.createElement('input');
+    inp.type = 'number';
+    inp.value = CONFIG[key];
+    inp.addEventListener('input', () => {
+      CONFIG[key] = Number(inp.value) || 0;
+      render();
+    });
+    lbl.appendChild(inp);
+    panel.appendChild(lbl);
+  });
+}
+
+document.querySelectorAll('button[data-preset]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const preset = PRESETS[btn.dataset.preset];
+    if (!preset) return;
+    Object.assign(CONFIG, preset);
+    buildConfigUI();
+    render();
+  });
+});
+
+document.getElementById('bgInput').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const dataUrl = await readFileAsDataUrl(file);
+  if (dataUrl) {
+    bgState.dataUrl = dataUrl; // 公開時に削除OK
+    bgState.img = await loadImageFromDataUrl(dataUrl);
+    render();
+  }
+});
+
+document.getElementById('bgClearBtn').addEventListener('click', () => {
+  bgState.img = null;
+  bgState.dataUrl = '';
+  document.getElementById('bgInput').value = '';
+  render();
+});
+
+document.getElementById('bgFitSelect').addEventListener('change', (e) => {
+  bgState.fit = e.target.value;
+  render();
+});
+
+document.getElementById('whiteFilterRange').addEventListener('input', (e) => {
+  const val = Number(e.target.value);
+  bgState.whiteAlpha = val / 100;
+  document.getElementById('whiteFilterVal').textContent = val;
+  render();
+});
+
+document.getElementById('bgBlurRange').addEventListener('input', (e) => {
+  const val = Number(e.target.value);
+  bgState.blur = val;
+  document.getElementById('bgBlurVal').textContent = val;
+  render();
+});
+
+document.getElementById('blurCardsCheck').addEventListener('change', (e) => {
+  bgState.blurWithCards = e.target.checked;
+  render();
+});
+
+document.getElementById('showGuideCheck').addEventListener('change', () => render());
+document.getElementById('fillSlotBgCheck').addEventListener('change', () => render());
+
+document.getElementById('clearAllBtn').addEventListener('click', () => {
+  bgState.img = null;
+  bgState.dataUrl = '';
+  document.getElementById('bgInput').value = '';
+  cards.forEach((c) => {
+    c.img = null;
+    c.offsetX = 0;
+    c.offsetY = 0;
+    c.scalePct = 100;
+  });
+  buildCardsUI();
+  render();
+});
+
+document.getElementById('downloadBtn').addEventListener('click', () => {
+  render(true);
+  const link = document.createElement('a');
+  link.download = 'background_equip.png';
+  link.href = canvas.toDataURL('image/png');
+  render(false);
+  link.click();
+});
+
+
+async function initEmbeddedBg() {
+  if (!EMBEDDED_BG) return;
+  bgState.dataUrl = EMBEDDED_BG;
+  bgState.img = await loadImageFromDataUrl(EMBEDDED_BG);
+  render();
+  sendPartsToParent();
+}
+
+buildCardsUI();
+buildConfigUI();
+render();
+initEmbeddedBg();
+
+// ▼ 本体（全体合成）との連携用
+function sendPartsToParent() {
+  if (!window.parent || window.parent === window) return;
+  const hasAnyImage = Boolean(bgState.img) || cards.some((c) => Boolean(c.img));
+  if (!hasAnyImage) return;
+
+  render(true);
+  const dataUrl = canvas.toDataURL('image/png');
+  render(false);
+  window.parent.postMessage({
+    type: 'PART_IMAGE',
+    partKey: 'bg',
+    dataUrl: dataUrl
+  }, '*');
+}
+
+window.addEventListener('message', (e) => {
+  if (e.source !== window.parent || !e.data) return;
+  if (e.data.type === 'REQUEST_PART') {
+    sendPartsToParent();
+  }
+});
+
+
+</script>
+</body>
+</html>
