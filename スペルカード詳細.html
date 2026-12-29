@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<title>スペカ詳細欄（左下パネル）</title>
+<title>スペカ詳細欄ジェネレーター（左下パネル）</title>
 <style>
   body { font-family: sans-serif; margin: 16px; }
   canvas { border: 1px solid #999; max-width: 100%; height: auto; display: block; margin-top: 10px; }
@@ -11,7 +11,7 @@
   th, td { border: 1px solid #ccc; padding: 6px; text-align: left; }
   textarea { width: 100%; height: 140px; }
   button { padding: 5px 10px; cursor: pointer; }
-  body.embedded {
+body.embedded {
     margin: 0;
     padding: 4px 0 24px;
     overflow-y: hidden;
@@ -20,7 +20,7 @@
   body.embedded > h1 {
     display: none;
   }
-
+  /* ▲ ここまで */
 </style>
 </head>
 <body>
@@ -125,6 +125,25 @@ const base64Store = {}; // 公開時に削除OK
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 
+// 公開時に削除OK
+function updateStatus() {
+  const el = document.getElementById('loadStatus');
+  if (!el) return;
+  const digitCount = Object.values(DIGIT_IMAGE_MAP).filter((name) => Boolean(loadedImages[name])).length;
+  const cpStatus = state.cpImg && loadedImages[state.cpImg] ? 'あり' : '未設定';
+  el.textContent = `読み込み済み: ${Object.keys(loadedImages).length}件（数字: ${digitCount}/10, CP: ${cpStatus}）`;
+}
+
+function getAllImageNames() {
+  return Object.keys(loadedImages).sort((a, b) => a.localeCompare(b, 'ja'));
+}
+
+function autoAssignDefaultImages() {
+  if (!state.cpImg) {
+    const found = DEFAULT_CP_CANDIDATES.find((name) => Boolean(loadedImages[name]));
+    if (found) state.cpImg = found;
+  }
+}
 
 function normalizeDigits(text) {
   return String(text || '')
@@ -202,14 +221,13 @@ function autoFitBaseSize() {
 }
 
 async function initEmbeddedImages() {
-  const entries = Object.entries(IMAGE_DATA);
+  const entries = Object.entries(EMBEDDED_IMAGES);
   if (entries.length === 0) return;
   await Promise.all(entries.map(([name, dataUrl]) => loadImageFromDataUrl(name, dataUrl)));
   autoAssignDefaultImages();
   if (typeof updateStatus === 'function') updateStatus();
   buildFormUI();
   render();
-  sendPartsToParent();
 }
 
 function buildSelect(options, selectedValue, onChange) {
@@ -254,6 +272,7 @@ function buildFormUI() {
     names.map((n) => ({ value: n, label: getLabel(n) }))
   );
 
+
   // 2. 期待威力（数値 → 各桁を黄色画像化して配置）
   {
     const tr = document.createElement('tr');
@@ -283,7 +302,8 @@ function buildFormUI() {
     tbody.appendChild(tr);
   }
 
- 
+
+
   // 4. 名称・レベル・種別（種族）・対象
   state.lines.forEach((line, idx) => {
     const tr = document.createElement('tr');
@@ -511,23 +531,6 @@ if (typeof buildConfigUI === 'function') buildConfigUI();
 render();
 initEmbeddedImages();
 
-// ▼ 本体（全体合成）との連携用
-function sendPartsToParent() {
-  if (!window.parent || window.parent === window) return;
-  window.parent.postMessage({
-    type: 'PART_IMAGE',
-    partKey: 'info',
-    dataUrl: canvas.toDataURL('image/png')
-  }, '*');
-}
-
-window.addEventListener('message', (e) => {
-  if (e.source !== window.parent || !e.data) return;
-  if (e.data.type === 'REQUEST_PART') {
-    sendPartsToParent();
-  }
-});
-
 if (window.parent && window.parent !== window) {
   document.body.classList.add('embedded');
 
@@ -552,7 +555,7 @@ if (window.parent && window.parent !== window) {
   });
   sendHeightToParent(true);
 }
-  
+
 </script>
 </body>
 </html>
