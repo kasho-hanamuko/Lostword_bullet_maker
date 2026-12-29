@@ -9,11 +9,18 @@
   h1 { font-size: 22px; margin: 0 0 10px; }
 
   .tab-bar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    border-bottom: 2px solid #ccc;
-    margin-bottom: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: #fff;
+  padding-top: 8px;
+  }
+  .tab-iframe {
+    width: 100%;
+    height: 600px; /* 初期値（受信後に自動調整） */
+    border: none;
+    display: block;
+    background: transparent;
   }
   .tab-btn {
     padding: 8px 14px;
@@ -522,8 +529,25 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
     document.querySelectorAll('.tab-pane').forEach((pane) => {
       pane.classList.toggle('active', pane.id === `tab-${tabName}`);
     });
+    // タブ切り替え時に、表示したタブへ高さを再計測させる
     if (tabName === 'main') {
       requestAllParts();
+    } else if (TAB_FRAMES[tabName] && TAB_FRAMES[tabName].el) {
+      requestAnimationFrame(() => {
+        const win = TAB_FRAMES[tabName].el.contentWindow;
+        if (win) win.postMessage({ type: 'REQUEST_HEIGHT' }, '*');
+      });
+    }
+
+    // message 受信処理で FRAME_HEIGHT を受ける
+    if (data.type === 'FRAME_HEIGHT') {
+      const entry = Object.values(TAB_FRAMES).find(
+        (t) => t.el && t.el.contentWindow === e.source
+      );
+      if (entry && typeof data.height === 'number' && Number.isFinite(data.height)) {
+        entry.el.style.height = `${Math.max(200, Math.ceil(data.height))}px`;
+      }
+      return;
     }
   });
 });
