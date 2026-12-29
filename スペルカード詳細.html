@@ -528,6 +528,31 @@ window.addEventListener('message', (e) => {
   }
 });
 
+if (window.parent && window.parent !== window) {
+  document.body.classList.add('embedded');
+
+  let lastSentHeight = 0;
+  const sendHeightToParent = (force = false) => {
+    const rectH = document.body.getBoundingClientRect().height;
+    if (rectH <= 0) return; // 非表示タブ中は送らない
+    const nextH = Math.ceil(Math.max(rectH, document.body.scrollHeight)) + 16;
+    if (!force && Math.abs(nextH - lastSentHeight) <= 1) return;
+    lastSentHeight = nextH;
+    window.parent.postMessage({ type: 'FRAME_HEIGHT', height: nextH }, '*');
+  };
+
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => sendHeightToParent()).observe(document.body);
+  }
+  window.addEventListener('resize', () => sendHeightToParent());
+  window.addEventListener('message', (e) => {
+    if (e.source === window.parent && e.data && e.data.type === 'REQUEST_HEIGHT') {
+      requestAnimationFrame(() => sendHeightToParent(true));
+    }
+  });
+  sendHeightToParent(true);
+}
+  
 </script>
 </body>
 </html>
