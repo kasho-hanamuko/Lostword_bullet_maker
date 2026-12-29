@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<title>スペカ詳細欄ジェネレーター（左下パネル）</title>
+<title>スペカ詳細欄（左下パネル）</title>
 <style>
   body { font-family: sans-serif; margin: 16px; }
   canvas { border: 1px solid #999; max-width: 100%; height: auto; display: block; margin-top: 10px; }
@@ -317,45 +317,7 @@ function buildFormUI() {
     tbody.appendChild(tr);
   }
 
-  // 3. CP画像
-  {
-    const tr = document.createElement('tr');
-    const td1 = document.createElement('td');
-    td1.textContent = 'CP画像';
-    const td2 = document.createElement('td');
-
-    const showLabel = document.createElement('label');
-    showLabel.style.marginRight = '10px';
-    const showCheck = document.createElement('input');
-    showCheck.type = 'checkbox';
-    showCheck.checked = state.showCp;
-    showCheck.addEventListener('change', () => {
-      state.showCp = showCheck.checked;
-      render();
-    });
-    showLabel.append(showCheck, ' 表示する');
-
-    const imgSelect = buildSelect(imgOptions, state.cpImg, (val) => {
-      state.cpImg = val;
-      if (typeof updateStatus === 'function') updateStatus();
-    });
-
-    const singleInput = document.createElement('input');
-    singleInput.type = 'file';
-    singleInput.accept = 'image/*';
-    singleInput.style.marginLeft = '8px';
-    singleInput.addEventListener('change', (e) => {
-      addSingleImageRow(e.target.files[0], (name) => {
-        state.cpImg = name;
-        state.showCp = true;
-      });
-    });
-
-    td2.append(showLabel, imgSelect, singleInput);
-    tr.append(td1, td2);
-    tbody.appendChild(tr);
-  }
-
+ 
   // 4. 名称・レベル・種別（種族）・対象
   state.lines.forEach((line, idx) => {
     const tr = document.createElement('tr');
