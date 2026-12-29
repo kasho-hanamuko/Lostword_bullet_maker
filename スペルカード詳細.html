@@ -115,25 +115,6 @@ const base64Store = {}; // 公開時に削除OK
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 
-// 公開時に削除OK
-function updateStatus() {
-  const el = document.getElementById('loadStatus');
-  if (!el) return;
-  const digitCount = Object.values(DIGIT_IMAGE_MAP).filter((name) => Boolean(loadedImages[name])).length;
-  const cpStatus = state.cpImg && loadedImages[state.cpImg] ? 'あり' : '未設定';
-  el.textContent = `読み込み済み: ${Object.keys(loadedImages).length}件（数字: ${digitCount}/10, CP: ${cpStatus}）`;
-}
-
-function getAllImageNames() {
-  return Object.keys(loadedImages).sort((a, b) => a.localeCompare(b, 'ja'));
-}
-
-function autoAssignDefaultImages() {
-  if (!state.cpImg) {
-    const found = DEFAULT_CP_CANDIDATES.find((name) => Boolean(loadedImages[name]));
-    if (found) state.cpImg = found;
-  }
-}
 
 function normalizeDigits(text) {
   return String(text || '')
@@ -262,31 +243,6 @@ function buildFormUI() {
   const imgOptions = [{ value: '', label: 'なし' }].concat(
     names.map((n) => ({ value: n, label: getLabel(n) }))
   );
-
-  // 1. ベース画像
-  {
-    const tr = document.createElement('tr');
-    const td1 = document.createElement('td');
-    td1.textContent = 'ベース画像';
-    const td2 = document.createElement('td');
-
-    td2.appendChild(buildSelect(baseOptions, state.baseImg, (val) => { state.baseImg = val; }));
-
-    const singleInput = document.createElement('input');
-    singleInput.type = 'file';
-    singleInput.accept = 'image/*';
-    singleInput.style.marginLeft = '8px';
-    singleInput.addEventListener('change', (e) => {
-      addSingleImageRow(e.target.files[0], (name) => {
-        state.baseImg = name;
-        autoFitBaseSize();
-      });
-    });
-    td2.appendChild(singleInput);
-
-    tr.append(td1, td2);
-    tbody.appendChild(tr);
-  }
 
   // 2. 期待威力（数値 → 各桁を黄色画像化して配置）
   {
