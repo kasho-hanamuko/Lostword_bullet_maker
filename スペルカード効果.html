@@ -2,64 +2,272 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>スペカ効果ジェネレーター（攻撃前・攻撃後）</title>
 <style>
-  body { font-family: sans-serif; margin: 16px; }
-  .preview-wrap { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
-  .preview-item { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-  canvas { border: 1px solid #999; max-width: 100%; height: auto; background: transparent; }
-  table { border-collapse: collapse; margin-top: 8px; }
-  th, td { border: 1px solid #ccc; padding: 6px; text-align: left; }
-  textarea { width: 100%; height: 140px; }
-  button { padding: 5px 10px; cursor: pointer; }
-  body.embedded {
-  margin: 0;
-  padding: 4px 0 24px;
-  overflow-y: hidden;
+  *, *::before, *::after {
+    box-sizing: border-box;
   }
-  /* 任意：タブ内にタイトルが重複する場合は隠せる */
-  body.embedded > h1 {
+
+  html {
+    height: 100%;
+    overflow-y: scroll;
+    scrollbar-gutter: stable;
+    scrollbar-width: auto;
+    scrollbar-color: #94a3b8 #e2e8f0;
+  }
+
+  html::-webkit-scrollbar {
+    width: 12px;
+  }
+  html::-webkit-scrollbar-track {
+    background: #e2e8f0;
+  }
+  html::-webkit-scrollbar-thumb {
+    background: #94a3b8;
+    border-radius: 6px;
+    border: 2px solid #e2e8f0;
+  }
+  html::-webkit-scrollbar-thumb:hover {
+    background: #64748b;
+  }
+
+  body {
+    margin: 0;
+    padding: 16px 16px 40px;
+    font-family: system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+    background: #eef1f5;
+    color: #1f2937;
+  }
+
+  .page-inner {
+    max-width: 1280px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .page-title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    color: #0f172a;
+  }
+
+  body.embedded .page-title {
     display: none;
+  }
+
+  .card {
+    background: #ffffff;
+    border: 1px solid #d5dce6;
+    border-radius: 10px;
+    padding: 14px 16px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  }
+
+  .card h2 {
+    margin: 0 0 10px;
+    font-size: 15px;
+    font-weight: 700;
+    color: #0f172a;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #e5e7eb;
+  }
+
+  .preview-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 14px;
+  }
+
+  .preview-item {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .preview-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: #334155;
+  }
+
+  .canvas-wrap {
+    background: #0f172a;
+    border-radius: 8px;
+    padding: 10px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+
+  canvas {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    border-radius: 4px;
+    background: transparent;
+  }
+
+  .preview-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 12px;
+    align-items: center;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #e5e7eb;
+  }
+
+  button {
+    padding: 6px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #f8fafc;
+    color: #1e293b;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
+  }
+
+  button:hover {
+    background: #e2e8f0;
+    border-color: #94a3b8;
+  }
+
+  button.btn-primary {
+    background: #2563eb;
+    border-color: #2563eb;
+    color: #ffffff;
+  }
+
+  button.btn-primary:hover {
+    background: #1d4ed8;
+    border-color: #1d4ed8;
+  }
+
+  select {
+    padding: 4px 6px;
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    background: #ffffff;
+    font-size: 13px;
+    color: #1e293b;
+  }
+
+  .table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    background: #ffffff;
+  }
+
+  th, td {
+    border: 1px solid #e2e8f0;
+    padding: 8px 10px;
+    text-align: left;
+    font-size: 13px;
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+
+  thead th {
+    background: #f1f5f9;
+    color: #334155;
+    font-weight: 700;
+  }
+
+  tbody tr:nth-child(even) {
+    background: #f8fafc;
+  }
+
+  .icon-selects {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+
+  @media (max-width: 640px) {
+    body {
+      padding: 10px 10px 32px;
+    }
+    .card {
+      padding: 10px 12px;
+    }
   }
 </style>
 </head>
 <body>
 
-<h1>スペカ効果ジェネレーター（攻撃前・攻撃後）</h1>
+<div class="page-inner">
+  <h1 class="page-title">スペカ効果ジェネレーター（攻撃前・攻撃後）</h1>
 
+  <section class="card">
+    <div class="preview-grid">
+      <div class="preview-item">
+        <div class="preview-label">攻撃前スペカ効果</div>
+        <div class="canvas-wrap">
+          <canvas id="preCanvas" width="640" height="250" aria-label="攻撃前スペカ効果プレビュー"></canvas>
+        </div>
+        <div class="preview-actions">
+          <button id="downloadPreBtn" type="button" class="btn-primary">攻撃前をPNG保存</button>
+        </div>
+      </div>
 
-<div class="preview-wrap">
-  <div class="preview-item">
-    <canvas id="preCanvas" width="640" height="250"></canvas>
-    <button id="downloadPreBtn" style="font-weight: bold;">攻撃前をPNG保存</button>
-  </div>
-  <div class="preview-item">
-    <canvas id="postCanvas" width="640" height="250"></canvas>
-    <button id="downloadPostBtn" style="font-weight: bold;">攻撃後をPNG保存</button>
-  </div>
+      <div class="preview-item">
+        <div class="preview-label">攻撃後スペカ効果</div>
+        <div class="canvas-wrap">
+          <canvas id="postCanvas" width="640" height="250" aria-label="攻撃後スペカ効果プレビュー"></canvas>
+        </div>
+        <div class="preview-actions">
+          <button id="downloadPostBtn" type="button" class="btn-primary">攻撃後をPNG保存</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <button id="resetBtn" type="button">アイコンをすべてリセット</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>スペカ効果設定</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>種別</th>
+            <th>アイコン（左から順）</th>
+          </tr>
+        </thead>
+        <tbody id="rowsBody"></tbody>
+      </table>
+    </div>
+  </section>
 </div>
-
-<div style="margin-top: 8px;">
-  <button id="resetBtn">アイコンをすべてリセット</button>
-</div>
-
-
-<h2>スペカ効果設定</h2>
-<table>
-  <thead>
-    <tr>
-      <th>種別</th>
-      <th>アイコン（左から順）</th>
-    </tr>
-  </thead>
-  <tbody id="rowsBody"></tbody>
-</table>
 
 <script src="./images.js"></script>
 <script>
-// image.js 側の変数を受け取る（未配置でもエラーで止めない）
+// images.js 側の変数を受け取る（未配置でもエラーで止めない）
 const IMAGE_DATA = (typeof EMBEDDED_IMAGES !== 'undefined') ? EMBEDDED_IMAGES : {};
-    
+
 // ▼プルダウンに表示したいアイコンだけをカテゴリ別に列挙（拡張子 .png なし）
 const ICON_GROUPS = [
   {
@@ -126,9 +334,8 @@ const preCtx = preCanvas.getContext('2d');
 const postCanvas = document.getElementById('postCanvas');
 const postCtx = postCanvas.getContext('2d');
 
-function updateStatus() {
-  const el = document.getElementById('loadStatus');
-  if (el) el.textContent = `読み込み済み: ${Object.keys(loadedImages).length}件`;
+if (window.parent && window.parent !== window) {
+  document.body.classList.add('embedded');
 }
 
 function loadImageFromDataUrl(name, dataUrl) {
@@ -143,19 +350,11 @@ function loadImageFromDataUrl(name, dataUrl) {
   });
 }
 
-function autoFitBaseSize() {
-  const img = loadedImages[panels.pre.baseImg] || loadedImages[panels.post.baseImg];
-  if (!img) return;
-  CONFIG.canvasW = img.width;
-  CONFIG.canvasH = img.height;
-  if (typeof buildConfigUI === 'function') buildConfigUI();
-}
-
 async function initEmbeddedImages() {
   const entries = Object.entries(IMAGE_DATA);
-  if (entries.length === 0) return;
-  await Promise.all(entries.map(([name, dataUrl]) => loadImageFromDataUrl(name, dataUrl)));
-  if (typeof updateStatus === 'function') updateStatus();
+  if (entries.length > 0) {
+    await Promise.all(entries.map(([name, dataUrl]) => loadImageFromDataUrl(name, dataUrl)));
+  }
   renderAll();
   sendPartsToParent();
 }
@@ -207,15 +406,17 @@ function buildRowsUI() {
     tr.appendChild(tdLabel);
 
     const tdIcons = document.createElement('td');
+    const iconWrap = document.createElement('div');
+    iconWrap.className = 'icon-selects';
     for (let s = 0; s < iconSlots; s++) {
-      tdIcons.appendChild(buildSelect(iconOptions, p.icons[s] || '', (val) => { p.icons[s] = val; }));
+      iconWrap.appendChild(buildSelect(iconOptions, p.icons[s] || '', (val) => { p.icons[s] = val; }));
     }
+    tdIcons.appendChild(iconWrap);
     tr.appendChild(tdIcons);
 
     tbody.appendChild(tr);
   });
 }
-
 
 function drawImageOrPlaceholder(ctx, name, x, y, w, h) {
   const img = name ? loadedImages[name] : null;
@@ -239,12 +440,14 @@ function drawImageOrPlaceholder(ctx, name, x, y, w, h) {
 
 function renderPanel(canvas, ctx, p) {
   const c = CONFIG;
-  canvas.width = Math.max(1, c.canvasW);
-  canvas.height = Math.max(1, c.canvasH);
+  const w = Math.max(1, c.canvasW);
+  const h = Math.max(1, c.canvasH);
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   // ベース画像（before-attack / after-attack）を描画
-  drawImageOrPlaceholder(ctx, p.baseImg, 0, 0, c.canvasW, c.canvasH);
+  drawImageOrPlaceholder(ctx, p.baseImg, 0, 0, w, h);
 
   // アイコンを左から詰めて描画
   const maxCols = Math.max(1, c.maxPerRow);
@@ -286,7 +489,6 @@ function enableSecretMode() {
     CONFIG.maxPerRow = 6;
 
     buildRowsUI();
-    if (typeof buildConfigUI === 'function') buildConfigUI();
     renderAll();
   }
   return '秘密スイッチ起動：アイコン欄を6枠に対応しました（5枠に戻すには normal と入力）';
@@ -306,7 +508,6 @@ function disableSecretMode() {
     }
 
     buildRowsUI();
-    if (typeof buildConfigUI === 'function') buildConfigUI();
     renderAll();
   }
   return '通常モード（5枠）に戻しました';
@@ -323,19 +524,21 @@ Object.defineProperty(window, 'normal', {
 });
 // ▲ここまで
 
+function downloadCanvas(canvas, filename) {
+  const link = document.createElement('a');
+  link.download = filename;
+  link.href = canvas.toDataURL('image/png');
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
 
 document.getElementById('downloadPreBtn').addEventListener('click', () => {
-  const link = document.createElement('a');
-  link.download = 'pre_effect.png';
-  link.href = preCanvas.toDataURL('image/png');
-  link.click();
+  downloadCanvas(preCanvas, 'pre_effect.png');
 });
 
 document.getElementById('downloadPostBtn').addEventListener('click', () => {
-  const link = document.createElement('a');
-  link.download = 'post_effect.png';
-  link.href = postCanvas.toDataURL('image/png');
-  link.click();
+  downloadCanvas(postCanvas, 'post_effect.png');
 });
 
 document.getElementById('resetBtn').addEventListener('click', () => {
@@ -344,11 +547,6 @@ document.getElementById('resetBtn').addEventListener('click', () => {
   buildRowsUI();
   renderAll();
 });
-
-buildRowsUI();
-if (typeof buildConfigUI === 'function') buildConfigUI();
-renderAll();
-initEmbeddedImages();
 
 // ▼ 本体（全体合成）との連携用
 function sendPartsToParent() {
@@ -376,31 +574,9 @@ window.addEventListener('message', (e) => {
   }
 });
 
-if (window.parent && window.parent !== window) {
-  document.body.classList.add('embedded');
-
-  let lastSentHeight = 0;
-  function sendHeightToParent(force = false) {
-    const rectH = document.body.getBoundingClientRect().height;
-    if (rectH <= 0) return; // 非表示タブ中は送らない
-    const nextH = Math.ceil(Math.max(rectH, document.body.scrollHeight)) + 16;
-    if (!force && Math.abs(nextH - lastSentHeight) <= 1) return;
-    lastSentHeight = nextH;
-    window.parent.postMessage({ type: 'FRAME_HEIGHT', height: nextH }, '*');
-  }
-
-  if (typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(() => sendHeightToParent()).observe(document.body);
-  }
-  window.addEventListener('resize', () => sendHeightToParent());
-  window.addEventListener('message', (e) => {
-    if (e.source === window.parent && e.data && e.data.type === 'REQUEST_HEIGHT') {
-      requestAnimationFrame(() => sendHeightToParent(true));
-    }
-  });
-  sendHeightToParent(true);
-}
-  
+buildRowsUI();
+renderAll();
+initEmbeddedImages();
 </script>
 </body>
 </html>
