@@ -5,64 +5,252 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>バレットメーカー</title>
 <style>
-  body { font-family: sans-serif; margin: 16px; }
-  canvas { border: 1px solid #999; max-width: 100%; height: auto; cursor: pointer; touch-action: manipulation; }
-  .hint { font-size: 13px; color: #555; margin: 4px 0 8px; }
-  #editorArea { display: none; margin-top: 12px; overflow-x: auto; }
-  .editor-header { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
-  .editor-header h2 { margin: 0; font-size: 18px; }
-  table { border-collapse: collapse; }
-  th, td { border: 1px solid #ccc; padding: 4px; text-align: left; white-space: nowrap; }
-  body.embedded {
-    margin: 0;
-    padding: 4px 0 24px;
-    overflow-y: hidden;
+  *, *::before, *::after {
+    box-sizing: border-box;
   }
-  /* タブ内でタイトルが重複する場合は隠す（残したい場合はこの3行を削除OK） */
-  body.embedded > h1 {
+
+  html {
+    height: 100%;
+    overflow-y: scroll;
+    scrollbar-gutter: stable;
+    scrollbar-width: auto;
+    scrollbar-color: #94a3b8 #e2e8f0;
+  }
+
+  html::-webkit-scrollbar {
+    width: 12px;
+  }
+  html::-webkit-scrollbar-track {
+    background: #e2e8f0;
+  }
+  html::-webkit-scrollbar-thumb {
+    background: #94a3b8;
+    border-radius: 6px;
+    border: 2px solid #e2e8f0;
+  }
+  html::-webkit-scrollbar-thumb:hover {
+    background: #64748b;
+  }
+
+  body {
+    margin: 0;
+    padding: 16px 16px 40px;
+    font-family: system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+    background: #eef1f5;
+    color: #1f2937;
+  }
+
+  .page-inner {
+    max-width: 1280px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .page-title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    color: #0f172a;
+  }
+
+  body.embedded .page-title {
     display: none;
+  }
+
+  .card {
+    background: #ffffff;
+    border: 1px solid #d5dce6;
+    border-radius: 10px;
+    padding: 14px 16px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  }
+
+  .hint {
+    font-size: 13px;
+    color: #475569;
+    margin: 0 0 10px;
+  }
+
+  .canvas-wrap {
+    background: #0f172a;
+    border-radius: 8px;
+    padding: 10px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+
+  canvas {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 68vh;
+    border-radius: 4px;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 12px;
+    align-items: center;
+    margin-top: 12px;
+  }
+
+  button {
+    padding: 6px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #f8fafc;
+    color: #1e293b;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
+  }
+
+  button:hover {
+    background: #e2e8f0;
+    border-color: #94a3b8;
+  }
+
+  button.btn-primary {
+    background: #2563eb;
+    border-color: #2563eb;
+    color: #ffffff;
+  }
+
+  button.btn-primary:hover {
+    background: #1d4ed8;
+    border-color: #1d4ed8;
+  }
+
+  button.btn-subtle {
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  select, input[type="text"] {
+    padding: 4px 6px;
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    background: #ffffff;
+    font-size: 13px;
+    color: #1e293b;
+  }
+
+  #editorArea {
+    display: none;
+  }
+
+  .editor-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #e5e7eb;
+  }
+
+  .editor-header h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: #0f172a;
+  }
+
+  .table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    background: #ffffff;
+  }
+
+  th, td {
+    border: 1px solid #e2e8f0;
+    padding: 7px 8px;
+    text-align: left;
+    font-size: 13px;
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+
+  thead th {
+    background: #f1f5f9;
+    color: #334155;
+    font-weight: 700;
+  }
+
+  .icon-selects {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+  }
+
+  @media (max-width: 640px) {
+    body {
+      padding: 10px 10px 32px;
+    }
+    .card {
+      padding: 10px 12px;
+    }
   }
 </style>
 </head>
 <body>
 
-<h1>バレットメーカー</h1>
-<p class="hint">編集したいバレットをタッチすると設定が表示されます。</p>
+<div class="page-inner">
+  <h1 class="page-title">バレットメーカー</h1>
 
-<div style="margin-top: 8px;">
-  <canvas id="canvas" width="660" height="720"></canvas>
+  <section class="card">
+    <p class="hint">編集したいバレットをタッチすると下に設定が表示されます。</p>
+    <div class="canvas-wrap">
+      <canvas id="canvas" width="660" height="720" aria-label="バレットプレビュー"></canvas>
+    </div>
+    <div class="toolbar">
+      <button id="downloadBtn" type="button" class="btn-primary">PNG画像として保存</button>
+      <button id="resetBtn" type="button">初期値にリセット</button>
+    </div>
+  </section>
+
+  <section id="editorArea" class="card">
+    <div class="editor-header">
+      <h2 id="editorTitle">バレット設定</h2>
+      <button id="closeEditorBtn" type="button" class="btn-subtle">閉じる</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>段</th>
+            <th>属性</th>
+            <th>陰陽</th>
+            <th>弾種</th>
+            <th>バレット名</th>
+            <th>弾数</th>
+            <th>ブースト</th>
+            <th>アイコン（左から順）</th>
+          </tr>
+        </thead>
+        <tbody id="rowsBody"></tbody>
+      </table>
+    </div>
+  </section>
 </div>
 
-<div style="margin-top: 8px;">
-  <button id="downloadBtn">PNG画像として保存</button>
-  <button id="resetBtn" style="margin-left: 8px;">初期値にリセット</button>
-</div>
-
-<div id="editorArea">
-  <div class="editor-header">
-    <h2 id="editorTitle">バレット設定</h2>
-    <button id="closeEditorBtn" type="button">閉じる</button>
-  </div>
-  <table>
-    <thead>
-      <tr>
-        <th>段</th>
-        <th>属性</th>
-        <th>陰陽</th>
-        <th>弾種</th>
-        <th>バレット名</th>
-        <th>弾数</th>
-        <th>ブースト</th>
-        <th>アイコン（左から順）</th>
-      </tr>
-    </thead>
-    <tbody id="rowsBody"></tbody>
-  </table>
-</div>
-
-<script src="images.js"></script>
+<script src="./images.js"></script>
 <script>
-
 const BASE_ATTRS = ['moon', 'fire', 'water', 'wood', 'metal', 'earth', 'sun', 'star', 'non'];
 const BASE_TYPES = ['yin', 'yan'];
 const BULLET_TYPES = ['normal', 'ofuda', 'light', 'liquid', 'slash', 'heavy', 'laser', 'missile', 'energy', 'body', 'sharp'];
@@ -166,6 +354,10 @@ const loadedImages = {};
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 
+if (window.parent && window.parent !== window) {
+  document.body.classList.add('embedded');
+}
+
 function loadImageFromDataUrl(name, dataUrl) {
   return new Promise((resolve) => {
     const img = new Image();
@@ -181,8 +373,9 @@ function loadImageFromDataUrl(name, dataUrl) {
 async function initEmbeddedImages() {
   const data = (typeof EMBEDDED_IMAGES !== 'undefined') ? EMBEDDED_IMAGES : {};
   const entries = Object.entries(data);
-  if (entries.length === 0) return;
-  await Promise.all(entries.map(([name, dataUrl]) => loadImageFromDataUrl(name, dataUrl)));
+  if (entries.length > 0) {
+    await Promise.all(entries.map(([name, dataUrl]) => loadImageFromDataUrl(name, dataUrl)));
+  }
   render();
   sendPartsToParent();
 }
@@ -299,9 +492,12 @@ function buildRowsUI() {
   tr.appendChild(tdBoost);
 
   const tdIcons = document.createElement('td');
+  const iconWrap = document.createElement('div');
+  iconWrap.className = 'icon-selects';
   for (let s = 0; s < ICON_SLOTS; s++) {
-    tdIcons.appendChild(buildSelect(iconOptions, row.icons[s] || '', (val) => { row.icons[s] = val; }));
+    iconWrap.appendChild(buildSelect(iconOptions, row.icons[s] || '', (val) => { row.icons[s] = val; }));
   }
+  tdIcons.appendChild(iconWrap);
   tr.appendChild(tdIcons);
 
   tbody.appendChild(tr);
@@ -417,7 +613,7 @@ function render(showSelection = true) {
     }
   });
 
-  // 選択中の段を枠線で強調（PNG保存時は非表示）
+  // 選択中の段を枠線で強調（PNG保存・本体送信時は非表示）
   if (showSelection && selectedIndex !== null) {
     const ySel = c.padY + selectedIndex * step;
     const wSel = (c.boostX + c.boostW) - c.padX;
@@ -464,8 +660,10 @@ document.getElementById('downloadBtn').addEventListener('click', () => {
   const link = document.createElement('a');
   link.download = 'bullet.png';
   link.href = canvas.toDataURL('image/png');
-  render(true);
+  document.body.appendChild(link);
   link.click();
+  document.body.removeChild(link);
+  render(true);
 });
 
 document.getElementById('resetBtn').addEventListener('click', () => {
@@ -473,12 +671,6 @@ document.getElementById('resetBtn').addEventListener('click', () => {
   buildRowsUI();
   render();
 });
-
-canvas.width = CONFIG.canvasW;
-canvas.height = CONFIG.canvasH;
-buildRowsUI();
-render();
-initEmbeddedImages();
 
 // ▼ 本体（全体合成）との連携用
 function sendPartsToParent() {
@@ -499,30 +691,12 @@ window.addEventListener('message', (e) => {
     sendPartsToParent();
   }
 });
-if (window.parent && window.parent !== window) {
-  document.body.classList.add('embedded');
 
-  let lastSentHeight = 0;
-  const sendHeightToParent = (force = false) => {
-    const rectH = document.body.getBoundingClientRect().height;
-    if (rectH <= 0) return; // 非表示タブ中は送らない
-    const nextH = Math.ceil(Math.max(rectH, document.body.scrollHeight)) + 16;
-    if (!force && Math.abs(nextH - lastSentHeight) <= 1) return;
-    lastSentHeight = nextH;
-    window.parent.postMessage({ type: 'FRAME_HEIGHT', height: nextH }, '*');
-  };
-
-  if (typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(() => sendHeightToParent()).observe(document.body);
-  }
-  window.addEventListener('resize', () => sendHeightToParent());
-  window.addEventListener('message', (e) => {
-    if (e.source === window.parent && e.data && e.data.type === 'REQUEST_HEIGHT') {
-      requestAnimationFrame(() => sendHeightToParent(true));
-    }
-  });
-  sendHeightToParent(true);
-}
+canvas.width = CONFIG.canvasW;
+canvas.height = CONFIG.canvasH;
+buildRowsUI();
+render();
+initEmbeddedImages();
 </script>
 </body>
 </html>
