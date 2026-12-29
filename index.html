@@ -5,156 +5,470 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>スペカ詳細 全体合成メーカー</title>
 <style>
-  body { font-family: sans-serif; margin: 16px; color: #222; }
-  h1 { font-size: 22px; margin: 0 0 10px; }
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    overflow: hidden;
+    font-family: system-ui, -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+    background: #eef1f5;
+    color: #1f2937;
+  }
+
+  /* 画面全体を「上：常時固定のタブ」「下：要素専用スクロール領域」の2段構成にする */
+  .app-shell {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  /* 常時上部に固定されるヘッダー＆タブバー */
+  .app-header {
+    flex: 0 0 auto;
+    background: #1e293b;
+    color: #ffffff;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
+    z-index: 20;
+  }
+
+  .app-title {
+    margin: 0;
+    padding: 10px 16px 6px;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .app-title small {
+    font-size: 12px;
+    font-weight: 400;
+    color: #cbd5e1;
+  }
 
   .tab-bar {
-  position: sticky;
-  top: 0;
-  z-index: 100;
-  background: #fff;
-  padding-top: 8px;
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    padding: 0 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
   }
-  .tab-iframe {
-    width: 100%;
-    height: 600px; /* 初期値（受信後に自動調整） */
-    border: none;
-    display: block;
-    background: transparent;
-  }
+
   .tab-btn {
-    padding: 8px 14px;
-    border: 1px solid #bbb;
-    border-bottom: none;
-    border-radius: 6px 6px 0 0;
-    background: #f0f2f5;
-    color: #333;
-    font-size: 14px;
-    font-weight: bold;
+    flex: 0 0 auto;
+    padding: 9px 16px;
+    border: none;
+    border-radius: 8px 8px 0 0;
+    background: rgba(255, 255, 255, 0.1);
+    color: #cbd5e1;
+    font-size: 13px;
+    font-weight: 700;
     cursor: pointer;
-    margin-bottom: -2px;
+    white-space: nowrap;
+    transition: background-color 0.15s, color 0.15s;
   }
-  .tab-btn:hover { background: #e3e8ef; }
+
+  .tab-btn:hover {
+    background: rgba(255, 255, 255, 0.2);
+    color: #ffffff;
+  }
+
   .tab-btn.active {
-    background: #1e88e5;
-    border-color: #1e88e5;
-    color: #fff;
+    background: #eef1f5;
+    color: #0f172a;
   }
 
-  .tab-pane { display: none; }
-  .tab-pane.active { display: block; }
+  /* 下側：タブごとの表示領域 */
+  .app-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    position: relative;
+    overflow: hidden;
+  }
 
-  .tab-iframe {
+  .tab-pane {
+    display: none;
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     width: 100%;
-    height: calc(100vh - 130px);
-    min-height: 760px;
-    border: 1px solid #bbb;
-    border-radius: 6px;
-    background: #fff;
+    height: 100%;
+    overflow: hidden;
   }
 
-  canvas { border: 1px solid #999; max-width: 100%; height: auto; display: block; background: #222; }
-  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
-  .box { border: 1px solid #ccc; padding: 10px; margin-top: 12px; background: #fafafa; }
-  .box h2 { margin: 0 0 8px; font-size: 16px; }
-  .table-wrap { overflow-x: auto; }
-  table { border-collapse: collapse; width: 100%; max-width: 1200px; background: #fff; }
-  th, td { border: 1px solid #ccc; padding: 6px; text-align: left; font-size: 13px; }
-  input[type="number"] { width: 58px; }
-  button { padding: 5px 10px; cursor: pointer; }
-  .sync-status { font-size: 12px; color: #555; display: inline-block; margin-left: 6px; }
-  .sync-status.manual { color: #b45309; }
+  .tab-pane.active {
+    display: block;
+  }
+
+  /* 全体合成タブ専用の縦スクロール領域 */
+  #tab-main {
+    overflow-y: scroll;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-gutter: stable;
+    scrollbar-width: auto;
+    scrollbar-color: #94a3b8 #e2e8f0;
+  }
+
+  #tab-main::-webkit-scrollbar {
+    width: 12px;
+  }
+  #tab-main::-webkit-scrollbar-track {
+    background: #e2e8f0;
+  }
+  #tab-main::-webkit-scrollbar-thumb {
+    background: #94a3b8;
+    border-radius: 6px;
+    border: 2px solid #e2e8f0;
+  }
+  #tab-main::-webkit-scrollbar-thumb:hover {
+    background: #64748b;
+  }
+
+  .main-inner {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 16px 16px 40px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  /* 子HTMLタブ（枠なし・残り高さいっぱい／スクロールは子ページ側） */
+  .tab-iframe {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: none;
+    background: #ffffff;
+  }
+
+  /* パネル・カード */
+  .card {
+    background: #ffffff;
+    border: 1px solid #d5dce6;
+    border-radius: 10px;
+    padding: 14px 16px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  }
+
+  .card h2 {
+    margin: 0 0 10px;
+    font-size: 15px;
+    font-weight: 700;
+    color: #0f172a;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #e5e7eb;
+  }
+
+  .canvas-wrap {
+    background: #0f172a;
+    border-radius: 8px;
+    padding: 8px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+
+  canvas {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: 68vh;
+    border-radius: 4px;
+    background: #222;
+  }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    align-items: center;
+    margin-top: 12px;
+    font-size: 13px;
+  }
+
+  .toolbar.compact {
+    margin-top: 0;
+  }
+
+  .toolbar.spaced {
+    margin-top: 10px;
+  }
+
+  .ctrl-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #334155;
+  }
+
+  button {
+    padding: 6px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #f8fafc;
+    color: #1e293b;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
+  }
+
+  button:hover {
+    background: #e2e8f0;
+    border-color: #94a3b8;
+  }
+
+  button.btn-primary {
+    background: #2563eb;
+    border-color: #2563eb;
+    color: #ffffff;
+  }
+
+  button.btn-primary:hover {
+    background: #1d4ed8;
+    border-color: #1d4ed8;
+  }
+
+  button.btn-subtle {
+    padding: 4px 9px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  select, input[type="number"] {
+    padding: 4px 6px;
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    background: #ffffff;
+    font-size: 13px;
+    color: #1e293b;
+  }
+
+  input[type="number"] {
+    width: 60px;
+  }
+
+  input[type="file"] {
+    font-size: 12px;
+    max-width: 220px;
+  }
+
+  input[type="range"] {
+    vertical-align: middle;
+  }
+
+  .range-val {
+    display: inline-block;
+    min-width: 30px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+
+  .table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    min-width: 780px;
+    background: #ffffff;
+  }
+
+  th, td {
+    border: 1px solid #e2e8f0;
+    padding: 8px 10px;
+    text-align: left;
+    font-size: 13px;
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+
+  thead th {
+    background: #f1f5f9;
+    color: #334155;
+    font-weight: 700;
+  }
+
+  tbody tr:nth-child(even) {
+    background: #f8fafc;
+  }
+
+  .num-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .num-group label {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: #475569;
+  }
+
+  .act-group {
+    display: inline-flex;
+    gap: 6px;
+  }
+
+  .sync-status {
+    font-size: 11px;
+    color: #0369a1;
+    display: inline-block;
+    margin-top: 2px;
+  }
+
+  .sync-status.manual {
+    color: #b45309;
+  }
+
+  .bg-status {
+    margin-top: 0;
+    font-size: 12px;
+  }
+
+  @media (max-width: 640px) {
+    .app-title {
+      font-size: 14px;
+      padding: 8px 12px 4px;
+    }
+    .tab-btn {
+      padding: 8px 12px;
+      font-size: 12px;
+    }
+    .main-inner {
+      padding: 10px 10px 32px;
+    }
+    .card {
+      padding: 10px 12px;
+    }
+  }
 </style>
 </head>
 <body>
 
-<h1>スペカ詳細 全体合成メーカー（1280×720）</h1>
+<div class="app-shell">
+  <header class="app-header">
+    <h1 class="app-title">
+      スペカ詳細 全体合成メーカー
+      <small>1280×720</small>
+    </h1>
+    <nav class="tab-bar" role="tablist" aria-label="ツール切り替え">
+      <button type="button" class="tab-btn active" data-tab="main" role="tab" aria-selected="true">全体合成</button>
+      <button type="button" class="tab-btn" data-tab="bullet" role="tab" aria-selected="false">バレット</button>
+      <button type="button" class="tab-btn" data-tab="effect" role="tab" aria-selected="false">スペカ効果（前・後）</button>
+      <button type="button" class="tab-btn" data-tab="info" role="tab" aria-selected="false">詳細欄（期待威力）</button>
+      <button type="button" class="tab-btn" data-tab="bg" role="tab" aria-selected="false">背景制作</button>
+    </nav>
+  </header>
 
-<nav class="tab-bar" role="tablist">
-  <button type="button" class="tab-btn active" data-tab="main" role="tab">全体合成</button>
-  <button type="button" class="tab-btn" data-tab="bullet" role="tab">バレット</button>
-  <button type="button" class="tab-btn" data-tab="effect" role="tab">スペカ効果（前・後）</button>
-  <button type="button" class="tab-btn" data-tab="info" role="tab">詳細欄（期待威力）</button>
-  <button type="button" class="tab-btn" data-tab="bg" role="tab">背景制作</button>
-</nav>
+  <main class="app-content">
+    <!-- タブ1：全体合成（要素専用の縦スクロール領域） -->
+    <section id="tab-main" class="tab-pane active" role="tabpanel">
+      <div class="main-inner">
+        <div class="card">
+          <div class="canvas-wrap">
+            <canvas id="canvas" width="1280" height="720" aria-label="全体合成プレビュー"></canvas>
+          </div>
+          <div class="toolbar">
+            <button id="downloadBtn" type="button" class="btn-primary">PNG画像として保存</button>
+            <button id="syncAllBtn" type="button">各タブから最新を反映</button>
+            <label class="ctrl-label"><input type="checkbox" id="showGuideCheck" checked> 未配置のガイド枠を表示</label>
+            <button id="clearAllBtn" type="button">すべての画像をクリア</button>
+          </div>
+        </div>
 
-<!-- タブ1：全体合成（本体） -->
-<section id="tab-main" class="tab-pane active" role="tabpanel">
-  <canvas id="canvas" width="1280" height="720"></canvas>
+        <section class="card">
+          <h2>背景設定</h2>
+          <div class="toolbar compact">
+            <label class="ctrl-label"><input type="checkbox" id="bgAutoSyncCheck" checked> 背景制作タブから自動反映</label>
+            <span id="bgSyncStatus" class="sync-status bg-status">連動待機中</span>
+          </div>
+          <div class="toolbar spaced">
+            <input type="file" id="bgInput" accept="image/*">
+            <button id="bgClearBtn" type="button" class="btn-subtle">解除</button>
+            <label class="ctrl-label">配置:
+              <select id="bgFitSelect">
+                <option value="cover" selected>画面いっぱいに合わせる（中央基準）</option>
+                <option value="contain">全体が収まるように表示</option>
+                <option value="stretch">16:9に引き伸ばす</option>
+              </select>
+            </label>
+            <label class="ctrl-label">白フィルター:
+              <input type="range" id="whiteFilterRange" min="0" max="90" value="35">
+              <span id="whiteFilterVal" class="range-val">35</span>%
+            </label>
+            <label class="ctrl-label">背景ぼかし:
+              <input type="range" id="bgBlurRange" min="0" max="20" step="0.5" value="0">
+              <span id="bgBlurVal" class="range-val">0</span>px
+            </label>
+          </div>
+        </section>
 
-  <div class="toolbar">
-    <button id="downloadBtn" type="button" style="font-weight: bold;">PNG画像として保存</button>
-    <button id="syncAllBtn" type="button">各タブから最新を反映</button>
-    <label><input type="checkbox" id="showGuideCheck" checked> 未配置のガイド枠を表示</label>
-    <button id="clearAllBtn" type="button">すべての画像をクリア</button>
-  </div>
+        <section class="card">
+          <h2>各パーツ読み込み・タブ連動設定</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>パーツ</th>
+                  <th>タブ連動</th>
+                  <th>画像ファイル（手動上書き）</th>
+                  <th>サイズ調整</th>
+                  <th>微調整（X / Y / 倍率%）</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="partsBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </section>
 
-  <div class="box">
-    <h2>背景設定</h2>
-    <div class="toolbar" style="margin: 0;">
-      <label><input type="checkbox" id="bgAutoSyncCheck" checked> 背景制作タブから自動反映</label>
-      <span id="bgSyncStatus" class="sync-status">連動待機中</span>
-    </div>
-    <div class="toolbar" style="margin: 8px 0 0;">
-      <input type="file" id="bgInput" accept="image/*">
-      <button id="bgClearBtn" type="button">解除</button>
-      <label>配置:
-        <select id="bgFitSelect">
-          <option value="cover" selected>画面いっぱいに合わせる（中央基準）</option>
-          <option value="contain">全体が収まるように表示</option>
-          <option value="stretch">16:9に引き伸ばす</option>
-        </select>
-      </label>
-      <label>白フィルター:
-        <input type="range" id="whiteFilterRange" min="0" max="90" value="35">
-        <span id="whiteFilterVal">35</span>%
-      </label>
-      <label>背景ぼかし:
-        <input type="range" id="bgBlurRange" min="0" max="20" step="0.5" value="0">
-        <span id="bgBlurVal">0</span>px
-      </label>
-    </div>
-  </div>
+    <!-- タブ2：バレット -->
+    <section id="tab-bullet" class="tab-pane" role="tabpanel">
+      <iframe id="frame-bullet" class="tab-iframe" src="./スペルカード.html" title="バレットメーカー"></iframe>
+    </section>
 
-  <div class="box">
-    <h2>各パーツ読み込み・タブ連動設定</h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>パーツ</th>
-            <th>タブ連動</th>
-            <th>画像ファイル（手動上書き）</th>
-            <th>サイズ調整</th>
-            <th>微調整（X / Y / 倍率%）</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody id="partsBody"></tbody>
-      </table>
-    </div>
-  </div>
-</section>
+    <!-- タブ3：スペカ効果（攻撃前・攻撃後） -->
+    <section id="tab-effect" class="tab-pane" role="tabpanel">
+      <iframe id="frame-effect" class="tab-iframe" src="./スペルカード効果.html" title="スペカ効果ジェネレーター"></iframe>
+    </section>
 
-<!-- タブ2：バレット -->
-<section id="tab-bullet" class="tab-pane" role="tabpanel">
-  <iframe id="frame-bullet" class="tab-iframe" src="./スペルカード.html" title="バレットメーカー"></iframe>
-</section>
+    <!-- タブ4：詳細欄（期待威力・基本情報） -->
+    <section id="tab-info" class="tab-pane" role="tabpanel">
+      <iframe id="frame-info" class="tab-iframe" src="./スペルカード詳細.html" title="スペカ詳細欄ジェネレーター"></iframe>
+    </section>
 
-<!-- タブ3：スペカ効果（攻撃前・攻撃後） -->
-<section id="tab-effect" class="tab-pane" role="tabpanel">
-  <iframe id="frame-effect" class="tab-iframe" src="./スペルカード効果.html" title="スペカ効果ジェネレーター"></iframe>
-</section>
-
-<!-- タブ4：詳細欄（期待威力・基本情報） -->
-<section id="tab-info" class="tab-pane" role="tabpanel">
-  <iframe id="frame-info" class="tab-iframe" src="./スペルカード詳細.html" title="スペカ詳細欄ジェネレーター"></iframe>
-</section>
-
-<!-- タブ5：背景制作 -->
-<section id="tab-bg" class="tab-pane" role="tabpanel">
-  <iframe id="frame-bg" class="tab-iframe" src="./背景.html" title="背景制作ジェネレーター"></iframe>
-</section>
+    <!-- タブ5：背景制作 -->
+    <section id="tab-bg" class="tab-pane" role="tabpanel">
+      <iframe id="frame-bg" class="tab-iframe" src="./背景.html" title="背景制作ジェネレーター"></iframe>
+    </section>
+  </main>
+</div>
 
 <script>
 const CANVAS_W = 1280;
@@ -187,8 +501,7 @@ const PARTS = [
   { key: 'preEffect',  label: '右上：攻撃前スペカ効果',   x: 946, y: 182, w: 319, h: 124, linked: true  },
   { key: 'postEffect', label: '右下：攻撃後スペカ効果',   x: 946, y: 315, w: 319, h: 124, linked: true  },
   { key: 'closeBtn',   label: '下部中央：とじるボタン',   x: 530, y: 607, w: 221, h: 61,  linked: false }
-].map((p) => ({
-  ...p,
+].map((p) => Object.assign({}, p, {
   img: null,
   fitMode: 'contain', // 'contain' | 'shrink' | 'stretch'
   offsetX: 0,
@@ -393,6 +706,7 @@ function buildPartsUI() {
     const tdSync = document.createElement('td');
     if (part.linked) {
       const syncLabel = document.createElement('label');
+      syncLabel.className = 'ctrl-label';
       const syncCheck = document.createElement('input');
       syncCheck.type = 'checkbox';
       syncCheck.checked = part.autoSync;
@@ -463,9 +777,10 @@ function buildPartsUI() {
     tr.appendChild(tdFit);
 
     const tdTune = document.createElement('td');
+    const numGroup = document.createElement('div');
+    numGroup.className = 'num-group';
     const makeNum = (text, val, onChange) => {
       const lbl = document.createElement('label');
-      lbl.style.marginRight = '6px';
       lbl.textContent = text;
       const inp = document.createElement('input');
       inp.type = 'number';
@@ -481,14 +796,18 @@ function buildPartsUI() {
     const xCtrl = makeNum('X:', part.offsetX, (v) => { part.offsetX = v; });
     const yCtrl = makeNum('Y:', part.offsetY, (v) => { part.offsetY = v; });
     const sCtrl = makeNum('倍率:', part.scalePct, (v) => { part.scalePct = Math.max(1, v); });
-    tdTune.append(xCtrl.lbl, yCtrl.lbl, sCtrl.lbl);
+    numGroup.append(xCtrl.lbl, yCtrl.lbl, sCtrl.lbl);
+    tdTune.appendChild(numGroup);
     tr.appendChild(tdTune);
 
     const tdAct = document.createElement('td');
+    const actGroup = document.createElement('div');
+    actGroup.className = 'act-group';
+
     const resetPosBtn = document.createElement('button');
     resetPosBtn.type = 'button';
+    resetPosBtn.className = 'btn-subtle';
     resetPosBtn.textContent = '位置リセット';
-    resetPosBtn.style.marginRight = '4px';
     resetPosBtn.addEventListener('click', () => {
       part.offsetX = 0;
       part.offsetY = 0;
@@ -501,6 +820,7 @@ function buildPartsUI() {
 
     const clearBtn = document.createElement('button');
     clearBtn.type = 'button';
+    clearBtn.className = 'btn-subtle';
     clearBtn.textContent = '解除';
     clearBtn.addEventListener('click', () => {
       part.loadToken++;
@@ -512,7 +832,8 @@ function buildPartsUI() {
       render();
     });
 
-    tdAct.append(resetPosBtn, clearBtn);
+    actGroup.append(resetPosBtn, clearBtn);
+    tdAct.appendChild(actGroup);
     tr.appendChild(tdAct);
 
     tbody.appendChild(tr);
@@ -524,30 +845,15 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     const tabName = btn.dataset.tab;
     document.querySelectorAll('.tab-btn').forEach((b) => {
-      b.classList.toggle('active', b === btn);
+      const isActive = b === btn;
+      b.classList.toggle('active', isActive);
+      b.setAttribute('aria-selected', String(isActive));
     });
     document.querySelectorAll('.tab-pane').forEach((pane) => {
       pane.classList.toggle('active', pane.id === `tab-${tabName}`);
     });
-    // タブ切り替え時に、表示したタブへ高さを再計測させる
     if (tabName === 'main') {
       requestAllParts();
-    } else if (TAB_FRAMES[tabName] && TAB_FRAMES[tabName].el) {
-      requestAnimationFrame(() => {
-        const win = TAB_FRAMES[tabName].el.contentWindow;
-        if (win) win.postMessage({ type: 'REQUEST_HEIGHT' }, '*');
-      });
-    }
-
-    // message 受信処理で FRAME_HEIGHT を受ける
-    if (data.type === 'FRAME_HEIGHT') {
-      const entry = Object.values(TAB_FRAMES).find(
-        (t) => t.el && t.el.contentWindow === e.source
-      );
-      if (entry && typeof data.height === 'number' && Number.isFinite(data.height)) {
-        entry.el.style.height = `${Math.max(200, Math.ceil(data.height))}px`;
-      }
-      return;
     }
   });
 });
@@ -684,8 +990,10 @@ document.getElementById('downloadBtn').addEventListener('click', () => {
   const link = document.createElement('a');
   link.download = 'spellcard_detail.png';
   link.href = canvas.toDataURL('image/png');
-  render(false);
+  document.body.appendChild(link);
   link.click();
+  document.body.removeChild(link);
+  render(false);
 });
 
 buildPartsUI();
